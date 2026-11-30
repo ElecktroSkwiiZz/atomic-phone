@@ -129,7 +129,7 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=34)Ui.button(this,c,t("Autorisation écran d’appel","Full-screen call permission"),()->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())));}catch(RuntimeException e){Ui.toast(this,t("Paramètre indisponible","Setting unavailable"));}});
         LinearLayout design=Ui.card(this,root);Ui.title(this,design,t("Apparence","Appearance"));Ui.button(this,design,t("Personnaliser le design","Customize design"),this::appearance);
         LinearLayout rec=Ui.card(this,root);Ui.title(this,rec,"ATOMIC Recorder");Ui.caption(this,rec,Recorder.supported(this)?t("Capture téléphonique privilégiée : compatibilité à tester.","Privileged call capture: compatibility untested."):t("Capture des deux voix non autorisée sur cet appareil.","Two-sided call capture is not permitted on this device."));Ui.button(this,rec,t("Mes enregistrements","My recordings"),this::recordings);
-        Ui.caption(this,root,"0.3.2-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        Ui.caption(this,root,"0.4.0-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void appearance(){
         page(4,t("Personnalisation","Customization"));SharedPreferences p=Ui.appearance(this);
@@ -167,9 +167,23 @@ public class MainActivity extends Activity {
         try{
             List<PhoneAccountHandle> accounts=telecom().getCallCapablePhoneAccounts();
             if(accounts.size()<2){place(n,accounts.isEmpty()?null:accounts.get(0));return;}
-            String[] labels=new String[accounts.size()+1];labels[0]=t("Ligne par défaut du système","System default line");
-            for(int i=0;i<accounts.size();i++){PhoneAccount a=telecom().getPhoneAccount(accounts.get(i));labels[i+1]=a==null||a.getLabel()==null?"SIM / eSIM "+(i+1):a.getLabel().toString();}
-            new AlertDialog.Builder(this).setTitle(t("Choisir la ligne","Choose line")).setItems(labels,(d,i)->place(n,i==0?null:accounts.get(i-1))).show();
+            CallDesign.Choice[] options=new CallDesign.Choice[accounts.size()+1];
+            options[0]=new CallDesign.Choice(CallDesign.DEFAULT_LINE,t("Ligne par défaut du système","System default line"),t("Utiliser le choix configuré dans Android","Use the choice configured in Android"));
+            PhoneAccountHandle preferred=telecom().getDefaultOutgoingPhoneAccount("tel");
+            int selected=0;
+            for(int i=0;i<accounts.size();i++){
+                PhoneAccountHandle handle=accounts.get(i);PhoneAccount account=telecom().getPhoneAccount(handle);
+                String label=account==null||account.getLabel()==null?"SIM / eSIM "+(i+1):account.getLabel().toString();
+                if(handle.equals(preferred))selected=i+1;
+                String subtitle=handle.equals(preferred)?t("Ligne par défaut • Android","Default line • Android"):t("Ligne disponible • SIM / eSIM","Available line • SIM / eSIM");
+                options[i+1]=new CallDesign.Choice(CallDesign.SIM,label,subtitle);
+            }
+            CallDesign.choices(this,t("Choisir la ligne","Choose line"),t("Sélectionnez la ligne pour cet appel","Select the line for this call"),options,selected,i->{
+                if(i==0){place(n,null);return;}
+                PhoneAccountHandle handle=accounts.get(i-1);
+                if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){Ui.toast(this,t("Autorisation de lecture des lignes refusée","Phone account permission denied"));return;}
+                try{if(telecom().getCallCapablePhoneAccounts().contains(handle))place(n,handle);else Ui.toast(this,t("Cette ligne n’est plus disponible","This line is no longer available"));}catch(SecurityException ex){Ui.toast(this,t("Autorisation refusée","Permission denied"));}catch(RuntimeException ex){Ui.toast(this,t("Ligne indisponible","Line unavailable"));}
+            });
         }catch(SecurityException e){Ui.toast(this,t("Autorisation de lecture des lignes refusée. Vérifiez les paramètres Android.","Call-account permission denied. Check Android settings."));}
         catch(RuntimeException e){Ui.toast(this,t("Impossible de lire les lignes","Unable to read call accounts"));}
     }
