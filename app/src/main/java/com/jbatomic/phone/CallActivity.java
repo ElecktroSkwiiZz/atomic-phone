@@ -86,7 +86,7 @@ public class CallActivity extends Activity {
             if(changing)Ui.caption(this,root,t("Changement audio en cours…","Changing audio output…"));
             else if(next!=0&&next!=route)Ui.caption(this,root,t("Audio : appuyez pour passer à ","Audio: tap to switch to ")+routeName(next));
             Ui.gap(this,root,8);
-            if(Advanced.soundboard(this)&&c.getState()==Call.STATE_ACTIVE&&!recorder.running())CallDesign.primary(this,root,CallDesign.SPEAKER,"Soundboard",Ui.PANEL,()->openSounds(c));
+            if(Advanced.soundboard(this)&&c.getState()==Call.STATE_ACTIVE&&!recorder.running())CallDesign.primary(this,root,CallDesign.MUSIC,"Soundboard",Ui.PANEL,()->openSounds(c));
             if(recorder.running()){
                 TextView warning=Ui.text(this,t("● REC — Enregistrement en cours","● REC — Recording in progress"),16,0xffffffff,true);warning.setBackground(Ui.shape(this,0xffa82035,12));warning.setPadding(Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12));root.addView(warning);
                 CallDesign.primary(this,root,CallDesign.RECORD,t("Arrêter REC","Stop REC"),0xffa82035,()->{stopRecording();render();});

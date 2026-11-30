@@ -12,7 +12,7 @@ import java.util.function.IntConsumer;
 /** Native, theme-aware call controls and bottom sheets. */
 final class CallDesign {
     private CallDesign(){}
-    static final int SIM=0, DEFAULT_LINE=1, EAR=2, SPEAKER=3, BLUETOOTH=4, HEADSET=5, MIC=6, MUTED_MIC=7, KEYPAD=8, HOLD=9, RESUME=10, PERSON=11, END=12, ANSWER=13, RECORD=14;
+    static final int SIM=0, DEFAULT_LINE=1, EAR=2, SPEAKER=3, BLUETOOTH=4, HEADSET=5, MIC=6, MUTED_MIC=7, KEYPAD=8, HOLD=9, RESUME=10, PERSON=11, END=12, ANSWER=13, RECORD=14, WIZARD=15, PALETTE=16, SLIDERS=17, BACK=18, BELL=19, LOCK=20, SHIELD=21, SQUARE=22, HEIGHT=23, TEXT_SIZE=24, HOME=25, RESET=26, CHECK=27, MUSIC=28, PLUS=29, TRASH=30, STOP=31, INFO=32;
     static String t(String f,String e){return Ui.t(f,e);}
     static View icon(Activity a,int type,int color){
         return new View(a){
@@ -36,6 +36,24 @@ final class CallDesign {
                     case RESUME:{Path q=new Path();q.moveTo(8,4);q.lineTo(20,12);q.lineTo(8,20);q.close();c.drawPath(q,p);break;}
                     case PERSON:c.drawCircle(12,7,4,p);c.drawRoundRect(4,14,20,22,5,5,p);break;
                     case RECORD:c.drawCircle(12,12,9,p);p.setStyle(Paint.Style.FILL);c.drawCircle(12,12,4,p);break;
+                    case WIZARD:line(c,4,20,17,7);line(c,7,21,20,8);line(c,17,2,17,5);line(c,15,3.5f,19,3.5f);line(c,5,4,5,9);line(c,2.5f,6.5f,7.5f,6.5f);break;
+                    case PALETTE:{Path q=new Path();q.moveTo(12,3);q.cubicTo(1,3,1,21,12,21);q.cubicTo(17,21,12,15,17,15);q.cubicTo(25,15,23,3,12,3);c.drawPath(q,p);p.setStyle(Paint.Style.FILL);c.drawCircle(7,9,1.3f,p);c.drawCircle(12,6.5f,1.3f,p);c.drawCircle(17,9,1.3f,p);break;}
+                    case SLIDERS:for(int i=0;i<3;i++){float y=5+i*7;float x=i==1?16:8;line(c,3,y,x-3,y);line(c,x+3,y,21,y);c.drawCircle(x,y,3,p);}break;
+                    case BACK:line(c,20,12,4,12);line(c,4,12,11,5);line(c,4,12,11,19);break;
+                    case BELL:{Path q=new Path();q.moveTo(4,17);q.lineTo(6,14);q.lineTo(6,9);q.cubicTo(6,2,18,2,18,9);q.lineTo(18,14);q.lineTo(20,17);q.close();c.drawPath(q,p);c.drawArc(9,17,15,22,0,180,false,p);break;}
+                    case LOCK:c.drawRoundRect(5,10,19,21,2,2,p);c.drawArc(8,3,16,13,180,180,false,p);line(c,8,8,8,10);line(c,16,8,16,10);line(c,12,14,12,17);break;
+                    case SHIELD:{Path q=new Path();q.moveTo(12,2);q.lineTo(21,6);q.lineTo(20,14);q.quadTo(18,19,12,22);q.quadTo(6,19,4,14);q.lineTo(3,6);q.close();c.drawPath(q,p);line(c,8,12,11,15);line(c,11,15,16,9);break;}
+                    case SQUARE:c.drawRoundRect(4,4,20,20,4,4,p);break;
+                    case HEIGHT:line(c,12,3,12,21);line(c,8,7,12,3);line(c,16,7,12,3);line(c,8,17,12,21);line(c,16,17,12,21);break;
+                    case TEXT_SIZE:line(c,3,5,21,5);line(c,12,5,12,20);line(c,8,20,16,20);break;
+                    case HOME:{Path q=new Path();q.moveTo(3,11);q.lineTo(12,3);q.lineTo(21,11);q.lineTo(19,11);q.lineTo(19,21);q.lineTo(5,21);q.lineTo(5,11);q.close();c.drawPath(q,p);c.drawRect(10,15,14,21,p);break;}
+                    case RESET:c.drawArc(4,4,20,20,-90,300,false,p);line(c,12,4,7,4);line(c,7,4,10,9);break;
+                    case CHECK:line(c,5,12,10,17);line(c,10,17,19,7);break;
+                    case MUSIC:line(c,10,17,10,5);line(c,10,5,20,3);line(c,20,3,20,15);c.drawOval(3,15,10,21,p);c.drawOval(13,13,20,19,p);break;
+                    case PLUS:line(c,12,4,12,20);line(c,4,12,20,12);break;
+                    case TRASH:line(c,4,6,20,6);c.drawRoundRect(6,6,18,21,2,2,p);line(c,9,3,15,3);line(c,10,10,10,17);line(c,14,10,14,17);break;
+                    case STOP:c.drawRoundRect(5,5,19,19,2,2,p);break;
+                    case INFO:c.drawCircle(12,12,9,p);line(c,12,11,12,17);p.setStyle(Paint.Style.FILL);c.drawCircle(12,7,1,p);break;
                     default:break;
                 }c.restore();
             }
@@ -69,7 +87,7 @@ final class CallDesign {
             View handle=new View(a);handle.setBackground(Ui.shape(a,Ui.MUTED,4));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(Ui.dp(a,36),Ui.dp(a,4));hp.gravity=Gravity.CENTER;panel.addView(handle,hp);Ui.gap(a,panel,12);
             LinearLayout heading=Ui.row(a);panel.addView(heading);TextView text=Ui.text(a,title,21,Ui.TEXT,true);heading.addView(text,new LinearLayout.LayoutParams(0,-2,1));TextView close=Ui.text(a,"×",26,Ui.foreground(Ui.PANEL),false);Ui.center(close);Ui.surface(a,close,Ui.PANEL,22);heading.addView(close,new LinearLayout.LayoutParams(Ui.dp(a,44),Ui.dp(a,44)));close.setContentDescription(t("Fermer","Close"));close.setFocusable(true);close.setOnClickListener(v->dialog.dismiss());
             Ui.caption(a,panel,subtitle);Ui.gap(a,panel,8);
-            ScrollView scroll=new ScrollView(a);scroll.setFillViewport(false);panel.addView(scroll,new LinearLayout.LayoutParams(-1,-2));body=Ui.column(a);scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+            ScrollView scroll=new ScrollView(a);scroll.setFillViewport(false);panel.addView(scroll,new LinearLayout.LayoutParams(-1,-2,1));body=Ui.column(a);scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
             panel.setOnApplyWindowInsetsListener((v,insets)->{
                 int bottom;
                 if(android.os.Build.VERSION.SDK_INT>=30)bottom=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()).bottom;

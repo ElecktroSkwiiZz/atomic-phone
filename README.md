@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.5.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
+**0.5.1-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI (no third-party runtime dependencies).
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -28,3 +28,7 @@ Keep the original dialer available and only change the default on a non-critical
 - Local French public-number directory: exact matches in dialer, recents, calls and notifications. Labels are informational, not verified caller identities. No Internet or contacts upload. Sources: https://lannuaire.service-public.gouv.fr/centres-contact ; https://www.service-public.gouv.fr/particuliers/vosdroits/F33954 ; https://www.ameli.fr/ ; https://www.caf.fr/ ; https://www.francetravail.fr/ ; https://www.lassuranceretraite.fr/ ; https://immatriculation.ants.gouv.fr/aide-et-contact ; https://www.impots.gouv.fr/ . Checked November 30, 2026. Directory is curated, not exhaustive.
 - Separate incoming, ongoing and missed-call notification channels, permission prompt and notification diagnostics. Android and user settings still govern delivery; Telecom retains ringtone responsibility. Test locked screen and background calls before relying on this build.
 - Optional soundboard with four local generated tones, disabled by default; no injection into the cellular uplink, no routing changes. Playback during calls is device-dependent.
+
+## 0.5.1 alpha
+- Dedicated settings icons; keypad dots are reserved for the dial pad.
+- Soundboard uses MediaPlayer with generated PCM WAV effects, explicit playback errors, media-volume feedback and a stop control. Import user-selected audio through Android's document picker into private storage (20 MiB per file, up to 40 files); preview and delete copies in Advanced features > Manage my sounds. No broad storage permissions or new dependencies. In-call playback is device-dependent; no uplink injection or forced call routing. Verify media playback, import, persistence, deletion, and call audio on a real device.

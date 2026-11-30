@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
     void advanceSetup(){waiting=false;roleDenied=false;if(++step>=4){setupMode=false;getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();home();}else setup();}
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
+        if(req==91){if(result==RESULT_OK&&data!=null&&data.getData()!=null)importSound(data.getData());else if(!setupMode)manageSounds();return;}
         if(setupMode&&req==21){waiting=false;String r=step==0?RoleManager.ROLE_DIALER:RoleManager.ROLE_CALL_SCREENING;if(role(r))advanceSetup();else{roleDenied=true;setup();}}
         else if(setupMode&&req==23)advanceSetup();
         else if(req==24){if(setupMode)setup();else showTab(tab);}
@@ -136,25 +137,28 @@ public class MainActivity extends Activity {
     void settings(){page(4,t("Réglages","Settings"));
         LinearLayout c=section(t("INTÉGRATION ANDROID","ANDROID INTEGRATION"));
         settingRow(c,CallDesign.DEFAULT_LINE,t("Téléphone par défaut","Default phone"),active(role(RoleManager.ROLE_DIALER)),()->requestRole(RoleManager.ROLE_DIALER));
-        settingRow(c,CallDesign.SIM,t("Filtrage d’appels","Call screening"),active(role(RoleManager.ROLE_CALL_SCREENING)),()->requestRole(RoleManager.ROLE_CALL_SCREENING));
-        settingRow(c,CallDesign.SPEAKER,t("Notifications d’appels","Call notifications"),notificationStatus(),this::notificationSettings);
-        if(Build.VERSION.SDK_INT>=34)settingRow(c,CallDesign.DEFAULT_LINE,t("Appels sur écran verrouillé","Lock-screen calls"),getSystemService(NotificationManager.class).canUseFullScreenIntent()?t("Autorisé","Allowed"):t("À autoriser","Allow access"),()->{try{startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())),24);}catch(RuntimeException e){appInfo();}});
-        settingRow(c,CallDesign.KEYPAD,t("Assistant de configuration","Setup assistant"),t("Rôles et autorisations","Roles and permissions"),this::beginSetup);
-        settingRow(c,CallDesign.PERSON,t("Autorisations Android","Android permissions"),t("Contacts, historique, téléphone","Contacts, history, phone"),()->{ArrayList<String> p=new ArrayList<>(Arrays.asList(Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CONTACTS));if(role(RoleManager.ROLE_DIALER))p.add(Manifest.permission.READ_CALL_LOG);if(Build.VERSION.SDK_INT>=33)p.add(Manifest.permission.POST_NOTIFICATIONS);requestPermissions(p.toArray(new String[0]),12);});
-        settingRow(c,CallDesign.DEFAULT_LINE,t("Fiche Android de l’application","Android app info"),"",this::appInfo);
-        LinearLayout design=section(t("APPARENCE","APPEARANCE"));settingRow(design,CallDesign.KEYPAD,t("Personnaliser le design","Customize design"),t("Thèmes, couleurs et disposition","Themes, colors and layout"),this::appearance);
-        LinearLayout advanced=section(t("FONCTIONS AVANCÉES","ADVANCED FEATURES"));settingRow(advanced,CallDesign.KEYPAD,t("Fonctions avancées","Advanced features"),t("Soundboard, annuaire public et suggestions","Soundboard, public directory and suggestions"),this::advancedSettings);
+        settingRow(c,CallDesign.SHIELD,t("Filtrage d’appels","Call screening"),active(role(RoleManager.ROLE_CALL_SCREENING)),()->requestRole(RoleManager.ROLE_CALL_SCREENING));
+        settingRow(c,CallDesign.BELL,t("Notifications d’appels","Call notifications"),notificationStatus(),this::notificationSettings);
+        if(Build.VERSION.SDK_INT>=34)settingRow(c,CallDesign.LOCK,t("Appels sur écran verrouillé","Lock-screen calls"),getSystemService(NotificationManager.class).canUseFullScreenIntent()?t("Autorisé","Allowed"):t("À autoriser","Allow access"),()->{try{startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())),24);}catch(RuntimeException e){appInfo();}});
+        settingRow(c,CallDesign.WIZARD,t("Assistant de configuration","Setup assistant"),t("Rôles et autorisations","Roles and permissions"),this::beginSetup);
+        settingRow(c,CallDesign.SHIELD,t("Autorisations Android","Android permissions"),t("Contacts, historique, téléphone","Contacts, history, phone"),()->{ArrayList<String> p=new ArrayList<>(Arrays.asList(Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CONTACTS));if(role(RoleManager.ROLE_DIALER))p.add(Manifest.permission.READ_CALL_LOG);if(Build.VERSION.SDK_INT>=33)p.add(Manifest.permission.POST_NOTIFICATIONS);requestPermissions(p.toArray(new String[0]),12);});
+        settingRow(c,CallDesign.INFO,t("Fiche Android de l’application","Android app info"),"",this::appInfo);
+        LinearLayout design=section(t("APPARENCE","APPEARANCE"));settingRow(design,CallDesign.PALETTE,t("Personnaliser le design","Customize design"),t("Thèmes, couleurs et disposition","Themes, colors and layout"),this::appearance);
+        LinearLayout advanced=section(t("FONCTIONS AVANCÉES","ADVANCED FEATURES"));settingRow(advanced,CallDesign.SLIDERS,t("Fonctions avancées","Advanced features"),t("Soundboard, annuaire public et suggestions","Soundboard, public directory and suggestions"),this::advancedSettings);
         LinearLayout rec=section("ATOMIC RECORDER");settingRow(rec,CallDesign.RECORD,t("Mes enregistrements","My recordings"),Recorder.supported(this)?t("Capture privilégiée à tester","Privileged capture untested"):t("Capture des deux voix non autorisée","Two-sided capture not permitted"),this::recordings);
-        Ui.caption(this,root,"ATOMIC Phone 0.5.0-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        Ui.caption(this,root,"ATOMIC Phone 0.5.1-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void advancedSettings(){
         page(4,t("Fonctions avancées","Advanced features"));SharedPreferences prefs=Advanced.prefs(this);LinearLayout group=section(t("MODULES FACULTATIFS","OPTIONAL MODULES"));
         switchRow(group,t("Identification des numéros publics","Public number identification"),t("Annuaire embarqué, sans connexion","Built-in directory, offline"),Advanced.directory(this),v->prefs.edit().putBoolean("directory",v).apply());
         switchRow(group,t("Suggestions T9","T9 suggestions"),t("Recherche de contacts pendant la saisie","Search contacts while dialing"),Advanced.suggestions(this),v->prefs.edit().putBoolean("suggestions",v).apply());
         switchRow(group,"Soundboard",t("Bouton de sons locaux pendant un appel","Local sound effects during a call"),Advanced.soundboard(this),v->{prefs.edit().putBoolean("soundboard",v).apply();advancedSettings();});
-        if(Advanced.soundboard(this))settingRow(group,CallDesign.SPEAKER,t("Tester les sons","Preview sounds"),t("Lecture locale uniquement","Local playback only"),()->Advanced.showSounds(this));
+        if(Advanced.soundboard(this)){
+            settingRow(group,CallDesign.MUSIC,t("Tester les sons","Preview sounds"),t("Lecture locale uniquement","Local playback only"),this::previewSounds);
+            settingRow(group,CallDesign.PLUS,t("Gérer mes sons","Manage my sounds"),t("Importer ou supprimer des fichiers audio","Import or delete audio files"),this::manageSounds);
+        }
         Ui.caption(this,root,t("La soundboard ne modifie pas la sortie audio et ne peut pas injecter directement les sons dans un appel téléphonique.","Soundboard does not change call routing and cannot inject sounds directly into cellular calls."));
-        settingRow(group,CallDesign.RESUME,t("Retour aux réglages","Back to settings"),"",this::settings);
+        settingRow(group,CallDesign.BACK,t("Retour aux réglages","Back to settings"),"",this::settings);
     }
     void switchRow(LinearLayout parent,String title,String desc,boolean checked,java.util.function.Consumer<Boolean> action){
         LinearLayout row=Ui.row(this);row.setPadding(Ui.dp(this,6),Ui.dp(this,10),Ui.dp(this,4),Ui.dp(this,10));int fg=Ui.foreground(Ui.PANEL);LinearLayout text=Ui.column(this);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));text.addView(Ui.text(this,title,15,fg,true));text.addView(Ui.text(this,desc,12,fg,false));Switch toggle=new Switch(this);toggle.setChecked(checked);toggle.setContentDescription(title);toggle.setThumbTintList(android.content.res.ColorStateList.valueOf(checked?Ui.BLUE:Ui.MUTED));row.addView(toggle);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));toggle.setOnCheckedChangeListener((v,on)->{toggle.setThumbTintList(android.content.res.ColorStateList.valueOf(on?Ui.BLUE:Ui.MUTED));action.accept(on);});
@@ -168,21 +172,62 @@ public class MainActivity extends Activity {
         LinearLayout custom=section(t("COULEURS PERSONNALISÉES","CUSTOM COLORS"));
         color(custom,"bg",t("Fond","Background"),Ui.BG);color(custom,"panel",t("Cartes et touches","Cards and keys"),Ui.PANEL);color(custom,"accent",t("Accent","Accent"),Ui.BLUE);color(custom,"call",t("Bouton d’appel","Call button"),Ui.GREEN);
         LinearLayout layout=section(t("DISPOSITION","LAYOUT"));
-        option(layout,t("Forme des boutons","Button shape"),new String[]{t("Carré","Square"),t("Arrondi","Rounded"),t("Pilule","Pill")},i->{p.edit().putInt("round",new int[]{4,20,40}[i]).apply();appearance();});
-        option(layout,t("Hauteur des touches","Key height"),new String[]{t("Compact","Compact"),t("Normal","Normal"),t("Grand","Large")},i->{p.edit().putInt("keyHeight",new int[]{48,56,70}[i]).apply();appearance();});
-        option(layout,t("Taille du texte","Text size"),new String[]{"90%","100%","115%","130%"},i->{p.edit().putFloat("scale",new float[]{.9f,1f,1.15f,1.3f}[i]).apply();appearance();});
-        option(layout,t("Écran au démarrage","Start screen"),new String[]{t("Clavier","Dial"),t("Récents","Recents"),t("Contacts","Contacts")},i->{p.edit().putInt("start",i).apply();appearance();});
+        option(layout,CallDesign.SQUARE,t("Forme des boutons","Button shape"),new String[]{t("Carré","Square"),t("Arrondi","Rounded"),t("Pilule","Pill")},i->{p.edit().putInt("round",new int[]{4,20,40}[i]).apply();appearance();});
+        option(layout,CallDesign.HEIGHT,t("Hauteur des touches","Key height"),new String[]{t("Compact","Compact"),t("Normal","Normal"),t("Grand","Large")},i->{p.edit().putInt("keyHeight",new int[]{48,56,70}[i]).apply();appearance();});
+        option(layout,CallDesign.TEXT_SIZE,t("Taille du texte","Text size"),new String[]{"90%","100%","115%","130%"},i->{p.edit().putFloat("scale",new float[]{.9f,1f,1.15f,1.3f}[i]).apply();appearance();});
+        option(layout,CallDesign.HOME,t("Écran au démarrage","Start screen"),new String[]{t("Clavier","Dial"),t("Récents","Recents"),t("Contacts","Contacts")},i->{p.edit().putInt("start",i).apply();appearance();});
         switchRow(layout,t("Lettres du clavier","Keypad letters"),t("Afficher ABC, DEF…","Show ABC, DEF…"),p.getBoolean("letters",true),v->p.edit().putBoolean("letters",v).apply());
         switchRow(layout,t("Retour haptique","Haptic feedback"),t("Vibration des touches","Key vibration"),p.getBoolean("haptic",false),v->p.edit().putBoolean("haptic",v).apply());
-        settingRow(layout,CallDesign.RESUME,t("Réinitialiser l’apparence","Reset appearance"),t("Restaurer le thème Atomic","Restore Atomic theme"),()->{p.edit().clear().apply();appearance();});
+        settingRow(layout,CallDesign.RESET,t("Réinitialiser l’apparence","Reset appearance"),t("Restaurer le thème Atomic","Restore Atomic theme"),()->{p.edit().clear().apply();appearance();});
         Ui.button(this,root,t("Retour aux réglages","Back to settings"),this::settings);
     }
-    void option(LinearLayout l,String title,String[] values,java.util.function.IntConsumer cb){settingRow(l,CallDesign.KEYPAD,title,"",()->{CallDesign.Choice[] options=new CallDesign.Choice[values.length];for(int i=0;i<values.length;i++)options[i]=new CallDesign.Choice(CallDesign.KEYPAD,values[i],"");CallDesign.choices(this,title,t("Choisissez une option","Choose an option"),options,-1,cb);});}
+    void option(LinearLayout l,int symbol,String title,String[] values,java.util.function.IntConsumer cb){settingRow(l,symbol,title,"",()->{CallDesign.Choice[] options=new CallDesign.Choice[values.length];for(int i=0;i<values.length;i++)options[i]=new CallDesign.Choice(symbol,values[i],"");CallDesign.choices(this,title,t("Choisissez une option","Choose an option"),options,-1,cb);});}
     void toggle(LinearLayout l,String text,boolean val,java.util.function.Consumer<Boolean> cb){Switch s=new Switch(this);s.setText(text);s.setTextColor(Ui.TEXT);s.setChecked(val);s.setPadding(0,Ui.dp(this,8),0,Ui.dp(this,8));l.addView(s);s.setOnCheckedChangeListener((v,b)->cb.accept(b));}
-    void color(LinearLayout l,String key,String title,int value){String hex=String.format(Locale.ROOT,"#%06X",value&0xffffff);settingRow(l,CallDesign.KEYPAD,title,hex,()->{EditText e=new EditText(this);e.setSingleLine();e.setText(hex);new AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton("OK",(d,w)->{String s=e.getText().toString().trim();try{if(!s.matches("#[0-9a-fA-F]{6}"))throw new IllegalArgumentException();int v=android.graphics.Color.parseColor(s);int bg=key.equals("bg")?v:Ui.BG;int panel=key.equals("panel")?v:Ui.PANEL;if(Ui.foreground(bg)!=Ui.foreground(panel)){Ui.toast(this,t("Choisissez un fond et des cartes de luminosité similaire (ou un thème).","Choose background and cards of similar brightness (or a theme)."));return;}Ui.appearance(this).edit().putInt(key,v).apply();appearance();}catch(IllegalArgumentException ex){Ui.toast(this,t("Couleur invalide, format #RRGGBB","Invalid color, format #RRGGBB"));}}).setNegativeButton(t("Annuler","Cancel"),null).show();});}
+    void color(LinearLayout l,String key,String title,int value){String hex=String.format(Locale.ROOT,"#%06X",value&0xffffff);settingRow(l,CallDesign.PALETTE,title,hex,()->{EditText e=new EditText(this);e.setSingleLine();e.setText(hex);new AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton("OK",(d,w)->{String s=e.getText().toString().trim();try{if(!s.matches("#[0-9a-fA-F]{6}"))throw new IllegalArgumentException();int v=android.graphics.Color.parseColor(s);int bg=key.equals("bg")?v:Ui.BG;int panel=key.equals("panel")?v:Ui.PANEL;if(Ui.foreground(bg)!=Ui.foreground(panel)){Ui.toast(this,t("Choisissez un fond et des cartes de luminosité similaire (ou un thème).","Choose background and cards of similar brightness (or a theme)."));return;}Ui.appearance(this).edit().putInt(key,v).apply();appearance();}catch(IllegalArgumentException ex){Ui.toast(this,t("Couleur invalide, format #RRGGBB","Invalid color, format #RRGGBB"));}}).setNegativeButton(t("Annuler","Cancel"),null).show();});}
+    android.app.Dialog soundPreview;
+    boolean importingSound=false;
+    void previewSounds(){if(soundPreview!=null)soundPreview.dismiss();stopPlayback();soundPreview=Advanced.showSounds(this);}
+    void manageSounds(){
+        page(4,t("Mes sons","My sounds"));
+        Ui.caption(this,root,t("Importez des sons depuis votre appareil. Ils restent privés et sont disponibles pendant les appels. 20 Mo maximum par fichier, 40 fichiers au total.","Import sounds from your device. They stay private and are available during calls. Max 20 MB per file, 40 files total."));
+        LinearLayout c=section(t("BIBLIOTHÈQUE","LIBRARY"));
+        settingRow(c,CallDesign.PLUS,t("Ajouter un son","Add sound"),t("MP3, WAV, M4A, OGG…","MP3, WAV, M4A, OGG…"),()->{
+            if(importingSound)return;
+            try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"),91);}
+            catch(ActivityNotFoundException e){Ui.toast(this,t("Sélecteur de fichiers indisponible","File picker unavailable"));}
+        });
+        settingRow(c,CallDesign.MUSIC,t("Écouter les sons","Preview sounds"),"",this::previewSounds);
+        java.io.File[] files=Advanced.sounds(this);
+        if(files.length==0)Ui.caption(this,c,t("Aucun son personnalisé","No custom sounds"));
+        for(java.io.File f:files){
+            settingRow(c,CallDesign.TRASH,Advanced.name(f),t("Supprimer ce son","Delete this sound"),()->new AlertDialog.Builder(this).setTitle(Advanced.name(f)).setMessage(t("Supprimer la copie locale de ce son ?","Delete the local copy of this sound?")).setPositiveButton(t("Supprimer","Delete"),(d,w)->{
+                if(soundPreview!=null)soundPreview.dismiss();
+                if(!f.delete())Ui.toast(this,t("Suppression impossible","Deletion failed"));
+                manageSounds();
+            }).setNegativeButton(t("Annuler","Cancel"),null).show());
+        }
+        Ui.button(this,root,t("Retour aux fonctions avancées","Back to advanced features"),this::advancedSettings);
+    }
+    void importSound(Uri uri){
+        if(importingSound)return;
+        importingSound=true;
+        final Context context=getApplicationContext();
+        Ui.toast(this,t("Importation du son…","Importing sound…"));
+        new Thread(()->{
+            String error=null;
+            try{Advanced.importAudio(context,uri);}catch(Exception e){android.util.Log.w("AtomicSoundboard","Import failed",e);error=e.getMessage();}
+            final String result=error;
+            runOnUiThread(()->{
+                importingSound=false;
+                if(isDestroyed()||isFinishing())return;
+                Ui.toast(this,result==null?t("Son ajouté","Sound added"):result);
+                if(tab==4&&!setupMode)manageSounds();
+            });
+        },"atomic-sound-import").start();
+    }
     android.media.MediaPlayer player;
     void stopPlayback(){if(player!=null){try{player.release();}catch(RuntimeException ignored){}player=null;}}
-    @Override protected void onStop(){stopPlayback();super.onStop();}
+    @Override protected void onStop(){if(soundPreview!=null){soundPreview.dismiss();soundPreview=null;}stopPlayback();super.onStop();}
     void recordings(){page(4,"ATOMIC Recorder");stopPlayback();Ui.caption(this,root,t("Fichiers audio privés, conservés uniquement sur cet appareil.","Private audio files stored only on this device."));java.io.File[] files=Recorder.directory(this).listFiles((dir,n)->n.endsWith(".m4a"));if(files==null||files.length==0)Ui.label(this,root,t("Aucun enregistrement","No recordings"),16);else{Arrays.sort(files,Comparator.comparingLong(java.io.File::lastModified).reversed());for(java.io.File file:files){LinearLayout item=Ui.card(this,root);Ui.label(this,item,java.text.DateFormat.getDateTimeInstance().format(new Date(file.lastModified())),16);LinearLayout actions=Ui.row(this);item.addView(actions);Ui.weight(Ui.button(this,actions,t("Lire","Play"),()->{stopPlayback();try{player=new android.media.MediaPlayer();player.setDataSource(file.getAbsolutePath());player.setOnCompletionListener(mp->stopPlayback());player.prepare();player.start();}catch(Exception e){stopPlayback();Ui.toast(this,t("Lecture impossible","Playback failed"));}}));Ui.weight(Ui.button(this,actions,t("Supprimer","Delete"),()->new AlertDialog.Builder(this).setMessage(t("Supprimer cet enregistrement ?","Delete this recording?")).setPositiveButton("OK",(d,w)->{stopPlayback();if(!file.delete())Ui.toast(this,t("Suppression impossible","Deletion failed"));recordings();}).setNegativeButton(t("Annuler","Cancel"),null).show()));}}
         Ui.button(this,root,t("Arrêter la lecture","Stop playback"),this::stopPlayback);Ui.button(this,root,t("Retour","Back"),this::settings);
     }
