@@ -13,7 +13,7 @@ import android.telecom.*;
 import android.widget.*;
 import java.util.*;
 public class MainActivity extends Activity {
-    EditText number; LinearLayout root; String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false;
+    EditText number; LinearLayout root,suggestions; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false;
     String t(String f,String e){return Ui.t(f,e);}
     TelecomManager telecom(){return getSystemService(TelecomManager.class);}
     boolean allowed(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
@@ -38,7 +38,8 @@ public class MainActivity extends Activity {
         page(0,t("Clavier","Dial pad"));
         if(!role(RoleManager.ROLE_DIALER)){LinearLayout card=Ui.card(this,root);Ui.caption(this,card,t("ATOMIC Phone n’est pas votre téléphone par défaut.","ATOMIC Phone is not your default dialer."));Ui.action(this,card,t("Configurer","Set up"),Ui.BLUE,Ui.foreground(Ui.BLUE),this::beginSetup);}
         number=new EditText(this);number.setSingleLine();number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);number.setShowSoftInputOnFocus(false);number.setTextColor(Ui.TEXT);number.setHintTextColor(Ui.MUTED);number.setTextSize(29*Ui.scale);number.setGravity(android.view.Gravity.CENTER);number.setBackground(null);number.setHint(t("Composer un numéro","Enter number"));number.setText(draft);number.setSelection(number.length());root.addView(number,new LinearLayout.LayoutParams(-1,Ui.dp(this,62)));
-        number.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){draft=s.toString();}public void afterTextChanged(android.text.Editable e){}});
+        number.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){draft=s.toString();updateSuggestions();}public void afterTextChanged(android.text.Editable e){}});
+        suggestions=Ui.column(this);root.addView(suggestions);loadSuggestions(number);updateSuggestions();
         String[] keys={"1","2","3","4","5","6","7","8","9","*","0","#"};String[] letters={"","ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ","","+",""};
         for(int row=0;row<4;row++){LinearLayout line=Ui.row(this);root.addView(line);for(int col=0;col<3;col++){final String k=keys[row*3+col];LinearLayout key=Ui.key(this,line,k,letters[row*3+col],()->insert(k));if(k.equals("0"))key.setOnLongClickListener(v->{insert("+");return true;});}}
         Ui.gap(this,root,8);LinearLayout actions=Ui.row(this);root.addView(actions);Button back=Ui.button(this,actions,"⌫",()->{int a=number.getSelectionStart(),b=number.getSelectionEnd();if(a<0||b<0){a=number.length();b=a;}int lo=Math.min(a,b),hi=Math.max(a,b);if(lo!=hi)number.getText().delete(lo,hi);else if(lo>0)number.getText().delete(lo-1,lo);});back.setContentDescription(t("Effacer un chiffre","Delete digit"));back.setOnLongClickListener(v->{number.setText("");return true;});Ui.weight(back);
@@ -46,6 +47,30 @@ public class MainActivity extends Activity {
         TextView line=Ui.label(this,root,t("SIM / eSIM • sélection lors de l’appel","SIM / eSIM • choose when calling"),12);Ui.center(line);line.setTextColor(Ui.MUTED);
         Ui.button(this,root,t("Ajouter aux contacts","Add to contacts"),()->{String n=number.getText().toString().trim();if(n.isEmpty())return;try{startActivity(new Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE,n));}catch(RuntimeException e){Ui.toast(this,t("Application Contacts indisponible","Contacts app unavailable"));}});
     }
+    static final class DialEntry{
+        final String name,number,digits,keys;
+        DialEntry(String n,String p){name=n;number=p;digits=DialSearch.digits(p);keys=DialSearch.t9(n);}
+    }
+    void loadSuggestions(EditText field){
+        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){dialEntries=Collections.emptyList();return;}
+        contactsWorker.execute(()->{
+            ArrayList<DialEntry> entries=new ArrayList<>();HashSet<String> seen=new HashSet<>();
+            if(checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED){
+                try(Cursor c=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,null)){
+                    while(c!=null&&c.moveToNext()&&entries.size()<2000){String n=c.getString(0),p=c.getString(1);if(p==null||!seen.add(p))continue;entries.add(new DialEntry(n==null?p:n,p));}
+                }catch(SecurityException ignored){}catch(RuntimeException ignored){}
+            }
+            runOnUiThread(()->{if(!isDestroyed()&&number==field&&tab==0&&!setupMode){dialEntries=entries;updateSuggestions();}});
+        });
+    }
+    void updateSuggestions(){
+        if(suggestions==null||tab!=0||setupMode)return;
+        suggestions.removeAllViews();String q=DialSearch.digits(draft);if(q.length()<2||!draft.matches("[0-9+ .()-]+"))return;int found=0;
+        for(DialEntry e:dialEntries)if(DialSearch.matches(q,e.digits,e.keys)&&!e.digits.equals(q)){
+            Button b=Ui.button(this,suggestions,e.name+" · "+e.number,()->number.setText(e.number));b.setTextSize(12*Ui.scale);if(++found==3)break;
+        }
+    }
+    @Override protected void onDestroy(){contactsWorker.shutdownNow();stopPlayback();super.onDestroy();}
     void insert(String s){int a=number.getSelectionStart(),b=number.getSelectionEnd();if(a<0||b<0){a=number.length();b=a;}number.getText().replace(Math.min(a,b),Math.max(a,b),s);}
     void beginSetup(){setupMode=true;step=0;waiting=false;setup();}
     void setup(){
