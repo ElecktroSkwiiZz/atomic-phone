@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.6.2-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
+**0.7.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI; optional privileged soundboard uses Shizuku API/provider.
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -44,3 +44,6 @@ Keep the original dialer available and only change the default on a non-critical
 ## 0.6.2 alpha
 - SIM candidates are read from Telecom intent extras first, then ordinary extras; if both omit candidates, show current call-capable cellular SIM accounts. Automatic mode uses a currently valid default or sole account directly, otherwise lets Telecom request selection. Refresh and permission recovery available on pending calls.
 - Experimental privileged audio normalizes PCM to 16 kHz mono and retries ERROR_DEAD_OBJECT once only before any accepted samples, with explicit incompatibility diagnostics if failure persists. No standard fallback. A successful write remains distinct from remote audibility. Includes pure Java conversion tests.
+
+## 0.7.0 alpha
+- Redesigned Recents: compact theme-aware rows, initials, color-coded call directions, fixed search and horizontal filters (including blocked/rejected), daily sections, durations, public-directory/favorite indicators and one-tap callback. Tap a row for individual call details, SMS, contacts and existing number actions. Group consecutive calls only when normalized number, direction, account and calendar day match; private calls are never grouped. Read-only history, latest 500 records, background query and recycled rows. No changes to privileged soundboard or call routing in this release. Real-device UI and callback checks remain required.

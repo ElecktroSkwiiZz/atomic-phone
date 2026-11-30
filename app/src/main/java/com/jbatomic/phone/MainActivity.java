@@ -14,6 +14,7 @@ import android.widget.*;
 import java.util.*;
 public class MainActivity extends Activity {
     EditText number; LinearLayout root,suggestions; HorizontalScrollView suggestionScroll; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false,roleDenied=false; String requestedRole;
+    RecentCallsView recentsView;
     PhoneAccountHandle selectedLine; boolean explicitLine=false; Button lineButton;
     String t(String f,String e){return Ui.t(f,e);}
     TelecomManager telecom(){return getSystemService(TelecomManager.class);}
@@ -33,7 +34,9 @@ public class MainActivity extends Activity {
         LinearLayout header=Ui.row(this);header.setPadding(Ui.dp(this,16),Ui.dp(this,4),Ui.dp(this,16),Ui.dp(this,4));frame.addView(header);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_atomic_phone);header.addView(logo,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));
         TextView heading=Ui.text(this,title,20,Ui.TEXT,true);heading.setPadding(Ui.dp(this,10),0,0,0);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        root=Ui.content(this,frame);
+        recentsView=null;
+        if(selected==1){root=Ui.column(this);int p=Ui.dp(this,12);root.setPadding(p,Ui.dp(this,6),p,0);frame.addView(root,new LinearLayout.LayoutParams(-1,0,1));}
+        else root=Ui.content(this,frame);
         LinearLayout nav=Ui.row(this);nav.setBackgroundColor(Ui.PANEL);nav.setPadding(Ui.dp(this,3),Ui.dp(this,5),Ui.dp(this,3),Ui.dp(this,5));frame.addView(nav);
         String[] names={t("Clavier","Dial"),t("Récents","Recents"),t("Contacts","Contacts"),"Shield",t("Réglages","Settings")};
         for(int i=0;i<names.length;i++){final int index=i;LinearLayout item=Ui.column(this);item.setGravity(android.view.Gravity.CENTER);if(i==selected)item.setBackground(Ui.shape(this,Ui.mix(Ui.PANEL,Ui.BLUE),Ui.rounding));nav.addView(item,new LinearLayout.LayoutParams(0,Ui.dp(this,58),1));android.view.View icon=Ui.navIcon(this,i,i==selected?Ui.foreground(Ui.mix(Ui.PANEL,Ui.BLUE)):Ui.foreground(Ui.PANEL));item.addView(icon,new LinearLayout.LayoutParams(Ui.dp(this,23),Ui.dp(this,23)));TextView label=Ui.text(this,names[i],10,i==selected?Ui.foreground(Ui.mix(Ui.PANEL,Ui.BLUE)):Ui.foreground(Ui.PANEL),i==selected);Ui.center(label);item.addView(label);item.setContentDescription(names[i]);item.setFocusable(true);item.setOnClickListener(v->showTab(index));}
@@ -147,7 +150,7 @@ public class MainActivity extends Activity {
         LinearLayout design=section(t("APPARENCE","APPEARANCE"));settingRow(design,CallDesign.PALETTE,t("Personnaliser le design","Customize design"),t("Thèmes, couleurs et disposition","Themes, colors and layout"),this::appearance);
         LinearLayout advanced=section(t("FONCTIONS AVANCÉES","ADVANCED FEATURES"));settingRow(advanced,CallDesign.SLIDERS,t("Fonctions avancées","Advanced features"),t("Soundboard, annuaire public et suggestions","Soundboard, public directory and suggestions"),this::advancedSettings);
         LinearLayout rec=section("ATOMIC RECORDER");settingRow(rec,CallDesign.RECORD,t("Mes enregistrements","My recordings"),Recorder.supported(this)?t("Capture privilégiée à tester","Privileged capture untested"):t("Capture des deux voix non autorisée","Two-sided capture not permitted"),this::recordings);
-        Ui.caption(this,root,"ATOMIC Phone 0.6.2-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        Ui.caption(this,root,"ATOMIC Phone 0.7.0-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void advancedSettings(){
         page(4,t("Fonctions avancées","Advanced features"));SharedPreferences prefs=Advanced.prefs(this);LinearLayout group=section(t("MODULES FACULTATIFS","OPTIONAL MODULES"));
@@ -232,7 +235,7 @@ public class MainActivity extends Activity {
     void recordings(){page(4,"ATOMIC Recorder");stopPlayback();Ui.caption(this,root,t("Fichiers audio privés, conservés uniquement sur cet appareil.","Private audio files stored only on this device."));java.io.File[] files=Recorder.directory(this).listFiles((dir,n)->n.endsWith(".m4a"));if(files==null||files.length==0)Ui.label(this,root,t("Aucun enregistrement","No recordings"),16);else{Arrays.sort(files,Comparator.comparingLong(java.io.File::lastModified).reversed());for(java.io.File file:files){LinearLayout item=Ui.card(this,root);Ui.label(this,item,java.text.DateFormat.getDateTimeInstance().format(new Date(file.lastModified())),16);LinearLayout actions=Ui.row(this);item.addView(actions);Ui.weight(Ui.button(this,actions,t("Lire","Play"),()->{stopPlayback();try{player=new android.media.MediaPlayer();player.setDataSource(file.getAbsolutePath());player.setOnCompletionListener(mp->stopPlayback());player.prepare();player.start();}catch(Exception e){stopPlayback();Ui.toast(this,t("Lecture impossible","Playback failed"));}}));Ui.weight(Ui.button(this,actions,t("Supprimer","Delete"),()->new AlertDialog.Builder(this).setMessage(t("Supprimer cet enregistrement ?","Delete this recording?")).setPositiveButton("OK",(d,w)->{stopPlayback();if(!file.delete())Ui.toast(this,t("Suppression impossible","Deletion failed"));recordings();}).setNegativeButton(t("Annuler","Cancel"),null).show()));}}
         Ui.button(this,root,t("Arrêter la lecture","Stop playback"),this::stopPlayback);Ui.button(this,root,t("Retour","Back"),this::settings);
     }
-    @Override protected void onResume(){super.onResume();if(tab==0&&!setupMode)refreshLineButton();
+    @Override protected void onResume(){super.onResume();if(tab==0&&!setupMode)refreshLineButton();if(tab==1&&!setupMode&&recentsView!=null)recentsView.refresh();
         if(!setupMode&&role(RoleManager.ROLE_DIALER)&&Build.VERSION.SDK_INT>=33&&!allowed(Manifest.permission.POST_NOTIFICATIONS)&&!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("notificationUpgradeAsked",false)){
             getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("notificationUpgradeAsked",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},81);
@@ -323,7 +326,19 @@ public class MainActivity extends Activity {
             Ui.toast(this,t("Appel impossible","Could not place call"));
         }
     }
+    void showRecentCalls(){
+        page(1,t("Récents","Recents"));
+        if(!role(RoleManager.ROLE_DIALER)){Ui.caption(this,root,t("L’historique nécessite le rôle Téléphone par défaut.","Recents require the default phone role."));Ui.button(this,root,t("Configurer","Set up"),this::beginSetup);return;}
+        if(!allowed(Manifest.permission.READ_CALL_LOG)){Ui.caption(this,root,t("Autorisez l’accès au journal d’appels.","Allow access to call history."));Ui.button(this,root,t("Autoriser","Allow"),()->requestPermissions(new String[]{Manifest.permission.READ_CALL_LOG},14));return;}
+        recentsView=new RecentCallsView(this,root);
+        recentsView.refresh();
+    }
+    void recallRecent(String raw){
+        if(ShieldRules.normalize(raw).isEmpty())return;
+        draft=raw;home();chooseLine();
+    }
     void showRecords(boolean history){
+        if(history){showRecentCalls();return;}
         page(history?1:2,history?t("Récents","Recents"):t("Contacts","Contacts"));
         String perm=history?Manifest.permission.READ_CALL_LOG:Manifest.permission.READ_CONTACTS;
         if(history&&!role(RoleManager.ROLE_DIALER)){Ui.caption(this,root,t("L’historique nécessite le rôle Téléphone par défaut.","Recents require the default phone role."));Ui.button(this,root,t("Configurer","Set up"),this::beginSetup);return;}

@@ -12,7 +12,7 @@ import java.util.function.IntConsumer;
 /** Native, theme-aware call controls and bottom sheets. */
 final class CallDesign {
     private CallDesign(){}
-    static final int SIM=0, DEFAULT_LINE=1, EAR=2, SPEAKER=3, BLUETOOTH=4, HEADSET=5, MIC=6, MUTED_MIC=7, KEYPAD=8, HOLD=9, RESUME=10, PERSON=11, END=12, ANSWER=13, RECORD=14, WIZARD=15, PALETTE=16, SLIDERS=17, BACK=18, BELL=19, LOCK=20, SHIELD=21, SQUARE=22, HEIGHT=23, TEXT_SIZE=24, HOME=25, RESET=26, CHECK=27, MUSIC=28, PLUS=29, TRASH=30, STOP=31, INFO=32;
+    static final int SIM=0, DEFAULT_LINE=1, EAR=2, SPEAKER=3, BLUETOOTH=4, HEADSET=5, MIC=6, MUTED_MIC=7, KEYPAD=8, HOLD=9, RESUME=10, PERSON=11, END=12, ANSWER=13, RECORD=14, WIZARD=15, PALETTE=16, SLIDERS=17, BACK=18, BELL=19, LOCK=20, SHIELD=21, SQUARE=22, HEIGHT=23, TEXT_SIZE=24, HOME=25, RESET=26, CHECK=27, MUSIC=28, PLUS=29, TRASH=30, STOP=31, INFO=32, SEARCH=33, INCOMING=34, OUTGOING=35, MISSED=36, MESSAGE=37, CHEVRON=38;
     static String t(String f,String e){return Ui.t(f,e);}
     static View icon(Activity a,int type,int color){
         return new View(a){
@@ -54,6 +54,12 @@ final class CallDesign {
                     case TRASH:line(c,4,6,20,6);c.drawRoundRect(6,6,18,21,2,2,p);line(c,9,3,15,3);line(c,10,10,10,17);line(c,14,10,14,17);break;
                     case STOP:c.drawRoundRect(5,5,19,19,2,2,p);break;
                     case INFO:c.drawCircle(12,12,9,p);line(c,12,11,12,17);p.setStyle(Paint.Style.FILL);c.drawCircle(12,7,1,p);break;
+                    case SEARCH:c.drawCircle(10,10,6,p);line(c,14.5f,14.5f,21,21);break;
+                    case INCOMING:line(c,19,5,5,19);line(c,5,10,5,19);line(c,5,19,14,19);break;
+                    case OUTGOING:line(c,5,19,19,5);line(c,10,5,19,5);line(c,19,5,19,14);break;
+                    case MISSED:line(c,3,7,9,13);line(c,9,13,16,6);line(c,10,6,16,6);line(c,16,6,16,12);line(c,17,16,22,21);line(c,22,16,17,21);break;
+                    case MESSAGE:{Path q=new Path();q.moveTo(4,4);q.lineTo(20,4);q.lineTo(20,17);q.lineTo(10,17);q.lineTo(4,21);q.close();c.drawPath(q,p);line(c,8,9,16,9);line(c,8,13,13,13);break;}
+                    case CHEVRON:line(c,9,5,16,12);line(c,16,12,9,19);break;
                     default:break;
                 }c.restore();
             }
