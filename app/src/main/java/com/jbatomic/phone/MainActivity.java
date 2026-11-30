@@ -32,8 +32,7 @@ public class MainActivity extends Activity {
         root=Ui.content(this,frame);Ui.title(this,root,title);
         LinearLayout nav=Ui.row(this);nav.setBackgroundColor(Ui.PANEL);nav.setPadding(Ui.dp(this,3),Ui.dp(this,5),Ui.dp(this,3),Ui.dp(this,5));frame.addView(nav);
         String[] names={t("Clavier","Dial"),t("Récents","Recents"),t("Contacts","Contacts"),"Shield",t("Réglages","Settings")};
-        String[] icons={"⠿","◷","♙","◇","⚙"};
-        for(int i=0;i<names.length;i++){final int index=i;LinearLayout item=Ui.column(this);item.setGravity(android.view.Gravity.CENTER);if(i==selected)item.setBackground(Ui.shape(this,0xff25415a,16));nav.addView(item,new LinearLayout.LayoutParams(0,Ui.dp(this,58),1));TextView icon=Ui.text(this,icons[i],23,i==selected?Ui.BLUE:Ui.MUTED,true);Ui.center(icon);item.addView(icon);TextView label=Ui.text(this,names[i],10,i==selected?Ui.BLUE:Ui.MUTED,i==selected);Ui.center(label);item.addView(label);item.setContentDescription(names[i]);item.setFocusable(true);item.setOnClickListener(v->showTab(index));}
+        for(int i=0;i<names.length;i++){final int index=i;LinearLayout item=Ui.column(this);item.setGravity(android.view.Gravity.CENTER);if(i==selected)item.setBackground(Ui.shape(this,0xff25415a,16));nav.addView(item,new LinearLayout.LayoutParams(0,Ui.dp(this,58),1));android.view.View icon=Ui.navIcon(this,i,i==selected?Ui.BLUE:Ui.MUTED);item.addView(icon,new LinearLayout.LayoutParams(Ui.dp(this,23),Ui.dp(this,23)));TextView label=Ui.text(this,names[i],10,i==selected?Ui.BLUE:Ui.MUTED,i==selected);Ui.center(label);item.addView(label);item.setContentDescription(names[i]);item.setFocusable(true);item.setOnClickListener(v->showTab(index));}
     }
     void home(){
         page(0,t("Clavier","Dial pad"));
