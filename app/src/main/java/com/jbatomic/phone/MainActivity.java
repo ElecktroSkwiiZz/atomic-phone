@@ -201,6 +201,10 @@ public class MainActivity extends Activity {
         NotificationChannel incoming=getSystemService(NotificationManager.class).getNotificationChannel(AtomicInCallService.CHANNEL);
         if(incoming==null||incoming.getImportance()<NotificationManager.IMPORTANCE_HIGH)return t("Appels entrants : priorité insuffisante","Incoming calls: priority too low");
         if(Build.VERSION.SDK_INT>=34&&!getSystemService(NotificationManager.class).canUseFullScreenIntent())return t("Écran plein écran non autorisé","Full-screen alerts not allowed");
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        NotificationChannel missed=manager.getNotificationChannel(AtomicInCallService.MISSED),ongoing=manager.getNotificationChannel(AtomicInCallService.ONGOING);
+        if(missed==null||missed.getImportance()==NotificationManager.IMPORTANCE_NONE)return t("Appels manqués : notifications désactivées","Missed-call notifications disabled");
+        if(ongoing==null||ongoing.getImportance()==NotificationManager.IMPORTANCE_NONE)return t("Appels en cours : notifications désactivées","Ongoing-call notifications disabled");
         return t("Autorisées • appels entrants prioritaires","Allowed • high-priority incoming calls");
     }
     List<PhoneAccountHandle> availableLines(){
