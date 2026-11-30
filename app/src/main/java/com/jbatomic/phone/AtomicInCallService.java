@@ -31,7 +31,7 @@ public class AtomicInCallService extends InCallService {
     @android.annotation.TargetApi(34)
     private int endpointRoute(CallEndpoint value){
         if(value==null)return 0;
-        switch(value.getType()){
+        switch(value.getEndpointType()){
             case CallEndpoint.TYPE_EARPIECE:return CallAudioState.ROUTE_EARPIECE;
             case CallEndpoint.TYPE_SPEAKER:return CallAudioState.ROUTE_SPEAKER;
             case CallEndpoint.TYPE_BLUETOOTH:return CallAudioState.ROUTE_BLUETOOTH;
