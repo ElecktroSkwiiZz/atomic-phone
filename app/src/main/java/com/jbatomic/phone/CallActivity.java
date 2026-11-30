@@ -38,24 +38,6 @@ public class CallActivity extends Activity {
     void closePicker(){android.app.Dialog old=picker;picker=null;pickerCall=null;pickerRoute=-1;stopTone();if(old!=null&&old.isShowing())old.dismiss();}
     void bindPicker(android.app.Dialog dialog,Call call,int route){picker=dialog;pickerCall=call;pickerRoute=route;dialog.setOnDismissListener(d->{if(picker==dialog){picker=null;pickerCall=null;pickerRoute=-1;stopTone();}});}
     boolean current(Call c){AtomicInCallService s=AtomicInCallService.instance;return foreground&&c!=null&&s!=null&&s.current()==c&&c.getState()!=Call.STATE_DISCONNECTED&&c.getState()!=Call.STATE_DISCONNECTING;}
-    void audioPicker(Call c){
-        AtomicInCallService s=AtomicInCallService.instance;if(s==null||!current(c))return;
-        CallAudioState audio=s.getCallAudioState();if(audio==null)return;closePicker();
-        int[] ids={CallAudioState.ROUTE_EARPIECE,CallAudioState.ROUTE_SPEAKER,CallAudioState.ROUTE_BLUETOOTH,CallAudioState.ROUTE_WIRED_HEADSET};
-        String[] desc={t("Son dans l’écouteur du téléphone","Sound through the phone earpiece"),t("Son diffusé par le téléphone","Sound through the phone speaker"),t("Appareil Bluetooth disponible","Available Bluetooth device"),t("Casque ou écouteurs filaires connectés","Connected wired headset or earphones")};
-        ArrayList<CallDesign.Choice> options=new ArrayList<>();ArrayList<Integer> routes=new ArrayList<>();int selected=-1;
-        for(int i=0;i<ids.length;i++)if((audio.getSupportedRouteMask()&ids[i])!=0){
-            if(audio.getRoute()==ids[i])selected=routes.size();routes.add(ids[i]);options.add(new CallDesign.Choice(routeIcon(ids[i]),routeName(ids[i]),desc[i]));
-        }
-        if(options.isEmpty()){Ui.toast(this,t("Aucune sortie disponible","No available audio route"));return;}
-        android.app.Dialog dialog=CallDesign.choices(this,t("Sortie audio","Audio output"),t("Choisissez où entendre votre interlocuteur","Choose where to hear the other party"),options.toArray(new CallDesign.Choice[0]),selected,index->{
-            AtomicInCallService live=AtomicInCallService.instance;if(live==null||!current(c))return;
-            CallAudioState fresh=live.getCallAudioState();int route=routes.get(index);
-            if(fresh==null||(fresh.getSupportedRouteMask()&route)==0){Ui.toast(this,t("Cette sortie n’est plus disponible","This audio route is no longer available"));return;}
-            try{live.setAudioRoute(route);}catch(RuntimeException e){Ui.toast(this,t("Impossible de changer la sortie audio","Could not change audio route"));}
-        });
-        bindPicker(dialog,c,audio.getRoute());
-    }
     void stopTone(){toneHandler.removeCallbacksAndMessages(null);if(toneCall!=null){try{toneCall.stopDtmfTone();}catch(RuntimeException ignored){}toneCall=null;}}
     void keypad(Call c){
         if(!current(c)||c.getState()!=Call.STATE_ACTIVE)return;closePicker();
@@ -78,7 +60,7 @@ public class CallActivity extends Activity {
         if(!foreground)return;
         AtomicInCallService s=AtomicInCallService.instance;Call c=s==null?null:s.current();
         if(picker!=null&&(c!=pickerCall||c==null||c.getState()==Call.STATE_DISCONNECTED||c.getState()==Call.STATE_DISCONNECTING||(c.getState()!=Call.STATE_ACTIVE&&pickerRoute==-1)))closePicker();
-        if(picker!=null&&pickerRoute!=-1&&s!=null){CallAudioState fresh=s.getCallAudioState();if(fresh==null||fresh.getRoute()!=pickerRoute)closePicker();}
+        
         if(recorder.running()&&(c!=recordingCall||c==null||c.getState()!=Call.STATE_ACTIVE||s.calls.size()!=1))stopRecording();if(c==null){closePicker();finish();return;}
         LinearLayout frame=Ui.frame(this);LinearLayout root=Ui.content(this,frame);
         LinearLayout header=Ui.row(this);root.addView(header);ImageView brand=new ImageView(this);brand.setImageResource(R.drawable.ic_atomic_phone);header.addView(brand,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));TextView title=Ui.text(this,t("Téléphone","Phone"),17,Ui.TEXT,true);title.setPadding(Ui.dp(this,10),0,0,0);header.addView(title);
@@ -91,13 +73,16 @@ public class CallActivity extends Activity {
         if(c.getState()==Call.STATE_ACTIVE&&c.getDetails().getConnectTimeMillis()>0){Chronometer clock=new Chronometer(this);clock.setTextColor(Ui.TEXT);clock.setTextSize(20*Ui.scale);clock.setGravity(Gravity.CENTER);clock.setBase(SystemClock.elapsedRealtime()-Math.max(0,System.currentTimeMillis()-c.getDetails().getConnectTimeMillis()));root.addView(clock);clock.start();}
         boolean ring=c.getState()==Call.STATE_RINGING;Ui.gap(this,root,16);
         if(!ring){
-            CallAudioState audio=s.getCallAudioState();LinearLayout controls=Ui.row(this);root.addView(controls);
-            boolean mute=audio!=null&&audio.isMuted();int route=audio==null?0:audio.getRoute();
-            CallDesign.tile(this,controls,mute?CallDesign.MUTED_MIC:CallDesign.MIC,mute?t("Micro coupé","Muted"):t("Micro","Mic"),mute,audio!=null,()->{if(current(c)){CallAudioState fresh=s.getCallAudioState();if(fresh!=null)s.setMuted(!fresh.isMuted());}});
+            LinearLayout controls=Ui.row(this);root.addView(controls);
+            boolean mute=s.isMicMuted();int route=s.route(),mask=s.routeMask(),next=AudioCycle.next(route,mask);
+            CallDesign.tile(this,controls,mute?CallDesign.MUTED_MIC:CallDesign.MIC,mute?t("Micro coupé","Muted"):t("Micro","Mic"),mute,s.hasAudio(),()->{if(current(c))s.setMuted(!s.isMicMuted());});
             CallDesign.tile(this,controls,CallDesign.KEYPAD,t("Clavier","Keypad"),picker!=null&&pickerRoute==-1,c.getState()==Call.STATE_ACTIVE,()->keypad(c));
             boolean held=c.getState()==Call.STATE_HOLDING;
             CallDesign.tile(this,controls,held?CallDesign.RESUME:CallDesign.HOLD,held?t("Reprendre","Resume"):t("Attente","Hold"),held,c.getDetails().can(Call.Details.CAPABILITY_HOLD)||held,()->{if(current(c)){if(c.getState()==Call.STATE_HOLDING)c.unhold();else if(c.getDetails().can(Call.Details.CAPABILITY_HOLD))c.hold();}});
-            CallDesign.tile(this,controls,routeIcon(route),routeName(route),route==CallAudioState.ROUTE_SPEAKER||route==CallAudioState.ROUTE_BLUETOOTH,audio!=null,()->audioPicker(c));
+            boolean changing=s.pendingRoute!=0;
+            CallDesign.tile(this,controls,routeIcon(route),routeName(route),route==CallAudioState.ROUTE_SPEAKER||route==CallAudioState.ROUTE_BLUETOOTH||route==CallAudioState.ROUTE_WIRED_HEADSET,!changing&&next!=0&&next!=route,()->{if(current(c))s.cycleAudio(c);});
+            if(changing)Ui.caption(this,root,t("Changement audio en cours…","Changing audio output…"));
+            else if(next!=0&&next!=route)Ui.caption(this,root,t("Audio : appuyez pour passer à ","Audio: tap to switch to ")+routeName(next));
             Ui.gap(this,root,8);
             if(recorder.running()){
                 TextView warning=Ui.text(this,t("● REC — Enregistrement en cours","● REC — Recording in progress"),16,0xffffffff,true);warning.setBackground(Ui.shape(this,0xffa82035,12));warning.setPadding(Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12));root.addView(warning);
