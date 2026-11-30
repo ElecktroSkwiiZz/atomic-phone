@@ -15,6 +15,7 @@ import java.util.*;
 public class MainActivity extends Activity {
     EditText number; LinearLayout root,suggestions; HorizontalScrollView suggestionScroll; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false,roleDenied=false; String requestedRole;
     RecentCallsView recentsView;
+    final AppUpdates updates=new AppUpdates(this);
     PhoneAccountHandle selectedLine; boolean explicitLine=false; Button lineButton;
     String t(String f,String e){return Ui.t(f,e);}
     TelecomManager telecom(){return getSystemService(TelecomManager.class);}
@@ -94,7 +95,7 @@ public class MainActivity extends Activity {
         if(suggestionScroll!=null)suggestionScroll.scrollTo(0,0);
     }
     final rikka.shizuku.Shizuku.OnRequestPermissionResultListener soundPermission=(code,result)->{if(code==903&&!isFinishing()&&!isDestroyed()&&tab==4&&!setupMode)advancedSettings();};
-    @Override protected void onDestroy(){rikka.shizuku.Shizuku.removeRequestPermissionResultListener(soundPermission);contactsWorker.shutdownNow();stopPlayback();super.onDestroy();}
+    @Override protected void onDestroy(){updates.close();rikka.shizuku.Shizuku.removeRequestPermissionResultListener(soundPermission);contactsWorker.shutdownNow();stopPlayback();super.onDestroy();}
     void insert(String s){int a=number.getSelectionStart(),b=number.getSelectionEnd();if(a<0||b<0){a=number.length();b=a;}number.getText().replace(Math.min(a,b),Math.max(a,b),s);}
     void beginSetup(){setupMode=true;step=0;waiting=false;roleDenied=false;setup();}
     void setup(){
@@ -122,6 +123,7 @@ public class MainActivity extends Activity {
     void advanceSetup(){waiting=false;roleDenied=false;if(++step>=4){setupMode=false;getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();home();}else setup();}
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
+        if(req==904){updates.returnFromPermission();return;}
         if(req==91){if(result==RESULT_OK&&data!=null&&data.getData()!=null)importSound(data.getData());else if(!setupMode)manageSounds();return;}
         if(setupMode&&req==21){waiting=false;String r=step==0?RoleManager.ROLE_DIALER:RoleManager.ROLE_CALL_SCREENING;if(role(r))advanceSetup();else{roleDenied=true;setup();}}
         else if(setupMode&&req==23)advanceSetup();
@@ -150,7 +152,10 @@ public class MainActivity extends Activity {
         LinearLayout design=section(t("APPARENCE","APPEARANCE"));settingRow(design,CallDesign.PALETTE,t("Personnaliser le design","Customize design"),t("Thèmes, couleurs et disposition","Themes, colors and layout"),this::appearance);
         LinearLayout advanced=section(t("FONCTIONS AVANCÉES","ADVANCED FEATURES"));settingRow(advanced,CallDesign.SLIDERS,t("Fonctions avancées","Advanced features"),t("Soundboard, annuaire public et suggestions","Soundboard, public directory and suggestions"),this::advancedSettings);
         LinearLayout rec=section("ATOMIC RECORDER");settingRow(rec,CallDesign.RECORD,t("Mes enregistrements","My recordings"),Recorder.supported(this)?t("Capture privilégiée à tester","Privileged capture untested"):t("Capture des deux voix non autorisée","Two-sided capture not permitted"),this::recordings);
-        Ui.caption(this,root,"ATOMIC Phone 0.7.0-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        LinearLayout updateGroup=section(t("MISES À JOUR","UPDATES"));
+        settingRow(updateGroup,CallDesign.RESET,t("Rechercher une mise à jour","Check for updates"),updates.currentLabel(),()->updates.check(true));
+        switchRow(updateGroup,t("Recherche automatique","Automatic checks"),t("Une fois par jour à l’ouverture","Once a day when opened"),updates.automatic(),updates::setAutomatic);
+        Ui.caption(this,root,"ATOMIC Phone "+updates.versionName()+" • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void advancedSettings(){
         page(4,t("Fonctions avancées","Advanced features"));SharedPreferences prefs=Advanced.prefs(this);LinearLayout group=section(t("MODULES FACULTATIFS","OPTIONAL MODULES"));
@@ -231,11 +236,11 @@ public class MainActivity extends Activity {
     }
     android.media.MediaPlayer player;
     void stopPlayback(){if(player!=null){try{player.release();}catch(RuntimeException ignored){}player=null;}}
-    @Override protected void onStop(){if(soundPreview!=null){soundPreview.dismiss();soundPreview=null;}stopPlayback();super.onStop();}
+    @Override protected void onStop(){updates.pause();if(soundPreview!=null){soundPreview.dismiss();soundPreview=null;}stopPlayback();super.onStop();}
     void recordings(){page(4,"ATOMIC Recorder");stopPlayback();Ui.caption(this,root,t("Fichiers audio privés, conservés uniquement sur cet appareil.","Private audio files stored only on this device."));java.io.File[] files=Recorder.directory(this).listFiles((dir,n)->n.endsWith(".m4a"));if(files==null||files.length==0)Ui.label(this,root,t("Aucun enregistrement","No recordings"),16);else{Arrays.sort(files,Comparator.comparingLong(java.io.File::lastModified).reversed());for(java.io.File file:files){LinearLayout item=Ui.card(this,root);Ui.label(this,item,java.text.DateFormat.getDateTimeInstance().format(new Date(file.lastModified())),16);LinearLayout actions=Ui.row(this);item.addView(actions);Ui.weight(Ui.button(this,actions,t("Lire","Play"),()->{stopPlayback();try{player=new android.media.MediaPlayer();player.setDataSource(file.getAbsolutePath());player.setOnCompletionListener(mp->stopPlayback());player.prepare();player.start();}catch(Exception e){stopPlayback();Ui.toast(this,t("Lecture impossible","Playback failed"));}}));Ui.weight(Ui.button(this,actions,t("Supprimer","Delete"),()->new AlertDialog.Builder(this).setMessage(t("Supprimer cet enregistrement ?","Delete this recording?")).setPositiveButton("OK",(d,w)->{stopPlayback();if(!file.delete())Ui.toast(this,t("Suppression impossible","Deletion failed"));recordings();}).setNegativeButton(t("Annuler","Cancel"),null).show()));}}
         Ui.button(this,root,t("Arrêter la lecture","Stop playback"),this::stopPlayback);Ui.button(this,root,t("Retour","Back"),this::settings);
     }
-    @Override protected void onResume(){super.onResume();if(tab==0&&!setupMode)refreshLineButton();if(tab==1&&!setupMode&&recentsView!=null)recentsView.refresh();
+    @Override protected void onResume(){super.onResume();updates.resume();if(tab==0&&!setupMode)refreshLineButton();if(tab==1&&!setupMode&&recentsView!=null)recentsView.refresh();
         if(!setupMode&&role(RoleManager.ROLE_DIALER)&&Build.VERSION.SDK_INT>=33&&!allowed(Manifest.permission.POST_NOTIFICATIONS)&&!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("notificationUpgradeAsked",false)){
             getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("notificationUpgradeAsked",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},81);

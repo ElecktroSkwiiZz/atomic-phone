@@ -1,0 +1,81 @@
+name: Android signed release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atomic-phone-signed-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check release version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
+          name=$(sed -nE 's/^[[:space:]]*versionName = "([0-9A-Za-z.-]+)"$/\1/p' app/build.gradle.kts)
+          [[ "$code" =~ ^[1-9][0-9]*$ && -n "$name" ]]
+          tag="phone-v$code"
+          if gh release view "$tag" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Version already exists; increase versionCode."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Local rule checks
+        run: bash scripts/test-shield.sh
+      - name: Build signed APK and lint
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${ANDROID_KEYSTORE_BASE64:?Missing signing secret}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing signing secret}"
+          : "${ANDROID_KEY_ALIAS:?Missing signing secret}"
+          : "${ANDROID_KEY_PASSWORD:?Missing signing secret}"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/atomic-phone.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+          gradle --no-daemon :app:assembleRelease :app:lintRelease
+      - name: Verify APK certificate and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$signer"
+          cp app/build/outputs/apk/release/app-release.apk atomic-phone.apk
+          "$signer" verify --verbose --print-certs atomic-phone.apk | tee verify.txt
+          grep -Fxi "Signer #1 certificate SHA-256 digest: dd22720ea6597ae1d7f259b3c99ded2f83063f460a1e93b01d5be23abe8a39e7" verify.txt
+          sha256sum atomic-phone.apk > atomic-phone.apk.sha256
+      - name: Publish signed prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          gh release create "$TAG" atomic-phone.apk atomic-phone.apk.sha256 --target "$GITHUB_SHA" --title "ATOMIC Phone $VERSION" --notes "Signed experimental APK. Keep the system dialer available. First migration from debug requires a backup and uninstall." --prerelease

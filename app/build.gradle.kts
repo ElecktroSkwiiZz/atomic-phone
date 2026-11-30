@@ -6,8 +6,25 @@ android {
         applicationId = "com.jbatomic.phone"
         minSdk = 29
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.7.0-alpha"
+        versionCode = 14
+        versionName = "0.7.1-alpha"
+    }
+    val releaseStore = System.getenv("ANDROID_KEYSTORE_PATH")
+    if (!releaseStore.isNullOrBlank()) {
+        signingConfigs {
+            create("production") {
+                storeFile = file(releaseStore)
+                storeType = "JKS"
+                storePassword = requireNotNull(System.getenv("ANDROID_KEYSTORE_PASSWORD"))
+                keyAlias = requireNotNull(System.getenv("ANDROID_KEY_ALIAS"))
+                keyPassword = requireNotNull(System.getenv("ANDROID_KEY_PASSWORD"))
+            }
+        }
+        buildTypes {
+            getByName("release") {
+                signingConfig = signingConfigs.getByName("production")
+            }
+        }
     }
     buildFeatures { aidl = true }
     compileOptions {
@@ -17,6 +34,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.core:core:1.15.0")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 }
