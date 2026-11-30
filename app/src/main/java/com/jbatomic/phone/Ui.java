@@ -14,9 +14,15 @@ final class Ui {
     static LinearLayout root(Activity a){
         LinearLayout root=new LinearLayout(a); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
         int p=dp(a,16); root.setPadding(p,p,p,p);
-        root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(p+b.left,p+b.top,p+b.right,p+b.bottom);return i;});
-        // The Type-based API is only available from API 30.
-        if(android.os.Build.VERSION.SDK_INT<30) root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(p+i.getSystemWindowInsetLeft(),p+i.getSystemWindowInsetTop(),p+i.getSystemWindowInsetRight(),p+i.getSystemWindowInsetBottom());return i;});
+        root.setOnApplyWindowInsetsListener((v,i)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                v.setPadding(p+b.left,p+b.top,p+b.right,p+b.bottom);
+            }else{
+                v.setPadding(p+i.getSystemWindowInsetLeft(),p+i.getSystemWindowInsetTop(),p+i.getSystemWindowInsetRight(),p+i.getSystemWindowInsetBottom());
+            }
+            return i;
+        });
         ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.addView(root);a.setContentView(scroll);root.requestApplyInsets();return root;
     }
     static TextView label(Activity a,LinearLayout p,String s,int size){TextView v=new TextView(a);v.setText(s);v.setTextSize(size);v.setTextColor(TEXT);v.setPadding(0,dp(a,8),0,dp(a,8));p.addView(v);return v;}
