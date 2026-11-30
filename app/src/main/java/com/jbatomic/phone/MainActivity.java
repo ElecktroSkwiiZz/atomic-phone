@@ -13,14 +13,17 @@ import android.telecom.*;
 import android.widget.*;
 import java.util.*;
 public class MainActivity extends Activity {
-    EditText number; LinearLayout root,suggestions; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false;
+    EditText number; LinearLayout root,suggestions; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false,roleDenied=false; String requestedRole;
     String t(String f,String e){return Ui.t(f,e);}
     TelecomManager telecom(){return getSystemService(TelecomManager.class);}
     boolean allowed(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
     boolean role(String r){RoleManager m=getSystemService(RoleManager.class);return m.isRoleAvailable(r)&&m.isRoleHeld(r);}
-    void requestRole(String r){RoleManager m=getSystemService(RoleManager.class);if(m.isRoleAvailable(r)&&!m.isRoleHeld(r))startActivityForResult(m.createRequestRoleIntent(r),11);else Ui.toast(this,t("Rôle déjà actif ou indisponible","Role active or unavailable"));}
-    @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null){draft=b.getString("draft","");tab=b.getInt("tab");step=b.getInt("step");setupMode=b.getBoolean("setup");waiting=b.getBoolean("waiting");}else {tab=Ui.appearance(this).getInt("start",0);readIntent(getIntent());}if(setupMode)setup();else if(!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("seen",false))beginSetup();else showTab(tab);}
-    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("draft",draft);b.putInt("tab",tab);b.putInt("step",step);b.putBoolean("setup",setupMode);b.putBoolean("waiting",waiting);}
+    void requestRole(String r){RoleManager m=getSystemService(RoleManager.class);if(m.isRoleAvailable(r)&&!m.isRoleHeld(r)){requestedRole=r;try{startActivityForResult(m.createRequestRoleIntent(r),11);}catch(RuntimeException e){roleHelp();}}else Ui.toast(this,t("Rôle déjà actif ou indisponible","Role active or unavailable"));}
+    void appInfo(){try{startActivityForResult(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())),24);}catch(RuntimeException e){Ui.toast(this,t("Ouvrez Paramètres Android > Applications > ATOMIC Phone.","Open Android Settings > Apps > ATOMIC Phone."));}}
+    String restrictedHelp(){return t("Android peut refuser un rôle sensible aux applications installées par APK. Si vous faites confiance à cette version de test, ouvrez la fiche de l’application, puis le menu ⋮ et « Autoriser les paramètres restreints » si disponible. Revenez ensuite et réessayez. Vous pouvez aussi continuer sans ce rôle.","Android may deny sensitive roles to sideloaded APKs. If you trust this test build, open App info, then the ⋮ menu and Allow restricted settings if available. Return and retry. You may also continue without this role.");}
+    void roleHelp(){new AlertDialog.Builder(this).setTitle(t("Rôle non accordé","Role not granted")).setMessage(restrictedHelp()).setPositiveButton(t("Fiche de l’application","App info"),(d,w)->appInfo()).setNegativeButton(t("Fermer","Close"),null).show();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null){draft=b.getString("draft","");tab=b.getInt("tab");step=b.getInt("step");setupMode=b.getBoolean("setup");waiting=b.getBoolean("waiting");roleDenied=b.getBoolean("roleDenied");requestedRole=b.getString("requestedRole");}else {tab=Ui.appearance(this).getInt("start",0);readIntent(getIntent());}if(setupMode)setup();else if(!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("seen",false))beginSetup();else showTab(tab);}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("draft",draft);b.putInt("tab",tab);b.putInt("step",step);b.putBoolean("setup",setupMode);b.putBoolean("waiting",waiting);b.putBoolean("roleDenied",roleDenied);b.putString("requestedRole",requestedRole);}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);readIntent(i);if(!setupMode)home();}
     void readIntent(Intent i){if(i!=null&&i.getData()!=null&&"tel".equals(i.getData().getScheme())){draft=i.getData().getSchemeSpecificPart();tab=0;}}
     void showTab(int n){stopPlayback();tab=n;switch(n){case 1:showRecords(true);break;case 2:showRecords(false);break;case 3:shield();break;case 4:settings();break;default:home();}}
@@ -72,13 +75,14 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){contactsWorker.shutdownNow();stopPlayback();super.onDestroy();}
     void insert(String s){int a=number.getSelectionStart(),b=number.getSelectionEnd();if(a<0||b<0){a=number.length();b=a;}number.getText().replace(Math.min(a,b),Math.max(a,b),s);}
-    void beginSetup(){setupMode=true;step=0;waiting=false;setup();}
+    void beginSetup(){setupMode=true;step=0;waiting=false;roleDenied=false;setup();}
     void setup(){
         root=Ui.root(this);Ui.gap(this,root,18);ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_atomic_phone);LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(Ui.dp(this,82),Ui.dp(this,82));il.gravity=android.view.Gravity.CENTER;root.addView(logo,il);Ui.title(this,root,t("Bienvenue dans ATOMIC Phone","Welcome to ATOMIC Phone"));Ui.caption(this,root,t("Configuration initiale • étape ","Initial setup • step ")+(step+1)+"/4");
         String[] titles={t("Téléphone par défaut","Default phone"),t("Autorisations essentielles","Essential permissions"),t("Protection antispam","Spam protection"),t("Écran des appels entrants","Incoming call screen")};
         String[] desc={t("Autorisez ATOMIC Phone à gérer les appels. Cette version est expérimentale : utilisez un appareil de test.","Allow ATOMIC Phone to handle calls. This build is experimental: use a test device."),t("Téléphone, lignes SIM/eSIM, contacts, historique si le rôle Téléphone est actif et notifications. Chaque autorisation peut être refusée.","Phone, SIM/eSIM, contacts, call history if default dialer, and notifications. Each permission can be declined."),t("Autorisez Android à transmettre les appels éligibles à ATOMIC Shield. Le blocage reste désactivé jusqu’à votre choix.","Allow Android to pass eligible calls to ATOMIC Shield. Blocking stays off until enabled."),t("Autorisez l’affichage des appels entrants sur l’écran verrouillé si Android le demande.","Allow incoming calls on the lock screen if Android requires it.")};
         LinearLayout card=Ui.card(this,root);Ui.title(this,card,titles[step]);Ui.label(this,card,desc[step],16);
-        Ui.action(this,root,t("Autoriser / continuer","Allow / continue"),Ui.BLUE,Ui.foreground(Ui.BLUE),this::setupRequest);Ui.button(this,root,t("Plus tard","Not now"),()->{if(!waiting)advanceSetup();});
+        if(roleDenied&&(step==0||step==2)){LinearLayout help=Ui.card(this,root);Ui.title(this,help,t("Rôle non accordé","Role not granted"));Ui.label(this,help,restrictedHelp(),14);Ui.button(this,help,t("Ouvrir la fiche de l’application","Open app info"),this::appInfo);}
+        Ui.action(this,root,roleDenied?t("Réessayer","Retry"):t("Autoriser / continuer","Allow / continue"),Ui.BLUE,Ui.foreground(Ui.BLUE),this::setupRequest);Ui.button(this,root,t("Plus tard","Not now"),()->{if(!waiting)advanceSetup();});
         Ui.caption(this,root,t("Modifiable dans Réglages. Le microphone ne sera demandé qu’au moment d’utiliser REC sur un appareil compatible.","Change in Settings. Microphone permission is only requested when using REC on a compatible device."));
     }
     void setupRequest(){
@@ -86,7 +90,7 @@ public class MainActivity extends Activity {
         if(step==0||step==2){
             String r=step==0?RoleManager.ROLE_DIALER:RoleManager.ROLE_CALL_SCREENING;RoleManager rm=getSystemService(RoleManager.class);
             if(!rm.isRoleAvailable(r)||rm.isRoleHeld(r)){advanceSetup();return;}
-            try{waiting=true;startActivityForResult(rm.createRequestRoleIntent(r),21);}catch(RuntimeException e){waiting=false;advanceSetup();}
+            try{waiting=true;startActivityForResult(rm.createRequestRoleIntent(r),21);}catch(RuntimeException e){waiting=false;roleDenied=true;setup();}
         }else if(step==1){
             ArrayList<String> p=new ArrayList<>();for(String x:new String[]{Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CONTACTS})if(!allowed(x))p.add(x);if(role(RoleManager.ROLE_DIALER)&&!allowed(Manifest.permission.READ_CALL_LOG))p.add(Manifest.permission.READ_CALL_LOG);if(Build.VERSION.SDK_INT>=33&&!allowed(Manifest.permission.POST_NOTIFICATIONS))p.add(Manifest.permission.POST_NOTIFICATIONS);
             if(p.isEmpty()){advanceSetup();return;}waiting=true;requestPermissions(p.toArray(new String[0]),22);
@@ -94,17 +98,24 @@ public class MainActivity extends Activity {
             try{waiting=true;startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())),23);}catch(RuntimeException e){waiting=false;advanceSetup();}
         }else advanceSetup();
     }
-    void advanceSetup(){waiting=false;if(++step>=4){setupMode=false;getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();home();}else setup();}
-    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(setupMode&&(req==21||req==23))advanceSetup();else if(req==11&&!setupMode)showTab(tab);}
+    void advanceSetup(){waiting=false;roleDenied=false;if(++step>=4){setupMode=false;getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();home();}else setup();}
+    @Override protected void onActivityResult(int req,int result,Intent data){
+        super.onActivityResult(req,result,data);
+        if(setupMode&&req==21){waiting=false;String r=step==0?RoleManager.ROLE_DIALER:RoleManager.ROLE_CALL_SCREENING;if(role(r))advanceSetup();else{roleDenied=true;setup();}}
+        else if(setupMode&&req==23)advanceSetup();
+        else if(req==24){if(setupMode)setup();else showTab(tab);}
+        else if(req==11&&!setupMode){showTab(tab);if(requestedRole!=null&&!role(requestedRole))roleHelp();requestedRole=null;}
+    }
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);if(req==22&&setupMode)advanceSetup();else if((req==14||req==12)&&!setupMode)showTab(tab);else if(req==13&&!setupMode)Ui.toast(this,t("Appuyez sur Appeler pour continuer.","Tap Call to continue."));}
     void settings(){page(4,t("Réglages","Settings"));LinearLayout c=Ui.card(this,root);Ui.title(this,c,t("Intégration Android","Android integration"));Ui.label(this,c,t("Téléphone par défaut : ","Default phone: ")+(role(RoleManager.ROLE_DIALER)?t("actif","active"):t("inactif","inactive")),15);Ui.label(this,c,t("Filtrage d’appels : ","Call screening: ")+(role(RoleManager.ROLE_CALL_SCREENING)?t("actif","active"):t("inactif","inactive")),15);
         Ui.action(this,c,t("Assistant de configuration","Setup assistant"),Ui.BLUE,Ui.foreground(Ui.BLUE),this::beginSetup);
         Ui.button(this,c,t("Téléphone par défaut (test)","Default phone (test)"),()->requestRole(RoleManager.ROLE_DIALER));
+        Ui.button(this,c,t("Fiche Android de l’application","Android app info"),this::appInfo);
         Ui.button(this,c,t("Autorisations Android","Android permissions"),()->{ArrayList<String> p=new ArrayList<>(Arrays.asList(Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CONTACTS));if(role(RoleManager.ROLE_DIALER))p.add(Manifest.permission.READ_CALL_LOG);if(Build.VERSION.SDK_INT>=33)p.add(Manifest.permission.POST_NOTIFICATIONS);requestPermissions(p.toArray(new String[0]),12);});
         if(Build.VERSION.SDK_INT>=34)Ui.button(this,c,t("Autorisation écran d’appel","Full-screen call permission"),()->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())));}catch(RuntimeException e){Ui.toast(this,t("Paramètre indisponible","Setting unavailable"));}});
         LinearLayout design=Ui.card(this,root);Ui.title(this,design,t("Apparence","Appearance"));Ui.button(this,design,t("Personnaliser le design","Customize design"),this::appearance);
         LinearLayout rec=Ui.card(this,root);Ui.title(this,rec,"ATOMIC Recorder");Ui.caption(this,rec,Recorder.supported(this)?t("Capture téléphonique privilégiée : compatibilité à tester.","Privileged call capture: compatibility untested."):t("Capture des deux voix non autorisée sur cet appareil.","Two-sided call capture is not permitted on this device."));Ui.button(this,rec,t("Mes enregistrements","My recordings"),this::recordings);
-        Ui.caption(this,root,"0.3.0-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        Ui.caption(this,root,"0.3.1-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void appearance(){
         page(4,t("Personnalisation","Customization"));SharedPreferences p=Ui.appearance(this);
