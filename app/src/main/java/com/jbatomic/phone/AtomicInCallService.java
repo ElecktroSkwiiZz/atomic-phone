@@ -27,8 +27,8 @@ public class AtomicInCallService extends InCallService {
     String callerLabel(Call c){
         android.net.Uri uri=c.getDetails().getHandle();
         String n=uri!=null&&"tel".equals(uri.getScheme())?uri.getSchemeSpecificPart():null;
-        String publicName=PublicNumbers.lookup(n);
-        if(publicName!=null)return publicName;
+        String publicName=Advanced.lookup(this,n);
+        if(publicName!=null)return publicName+" • "+Ui.t("numéro répertorié","listed number");
         CharSequence display=c.getDetails().getCallerDisplayName();
         return display!=null&&display.length()>0?display.toString():n==null?Ui.t("Numéro inconnu","Unknown number"):n;
     }
@@ -98,14 +98,15 @@ public class AtomicInCallService extends InCallService {
     void refresh(){
         if(pendingCall!=null&&current()!=pendingCall)clearPending();
         if(uiChanged!=null)uiChanged.run();
-        NotificationManager nm=getSystemService(NotificationManager.class);Call c=current();if(c==null){nm.cancel(10);return;}
+        NotificationManager nm=getSystemService(NotificationManager.class);Call c=current();if(c==null){nm.cancel(10);nm.cancel(12);return;}
         boolean ring=c.getState()==Call.STATE_RINGING;
+        nm.cancel(ring?12:10);
         Intent i=new Intent(this,CallActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi=PendingIntent.getActivity(this,10,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b=new Notification.Builder(this,ring?CHANNEL:ONGOING).setSmallIcon(R.drawable.ic_call_notification).setContentTitle(ring?Ui.t("Appel entrant","Incoming call"):Ui.t("Appel en cours","Call in progress")).setContentText(callerLabel(c)).setContentIntent(pi).setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setOnlyAlertOnce(true);
         if(ring)b.setFullScreenIntent(pi,true);
-        if(canNotify(this)){try{nm.notify(10,b.build());}catch(SecurityException ignored){}}
+        if(canNotify(this)){try{nm.notify(ring?10:12,b.build());}catch(SecurityException ignored){}}
         if(!ring&&uiChanged==null){try{startActivity(i);}catch(RuntimeException ignored){}}
     }
-    @Override public void onDestroy(){clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
+    @Override public void onDestroy(){clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);getSystemService(NotificationManager.class).cancel(12);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
 }
