@@ -66,6 +66,9 @@ public class CallActivity extends Activity {
         }
         if(offered!=null&&!offered.isEmpty())return new ArrayList<>(offered);
         // Some vendor Telecom implementations omit the candidate extras.
+        // READ_PHONE_STATE is a runtime permission; do not query Telecom without it.
+        if(checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return Collections.emptyList();
         try{
             List<PhoneAccountHandle> live=getSystemService(TelecomManager.class).getCallCapablePhoneAccounts();
             List<PhoneAccountHandle> fallback=new ArrayList<>();
@@ -74,7 +77,8 @@ public class CallActivity extends Activity {
                 if(a!=null&&a.hasCapabilities(PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION)&&a.supportsUriScheme("tel"))fallback.add(h);
             }
             return fallback;
-        }catch(RuntimeException e){return Collections.emptyList();}
+        }catch(SecurityException e){return Collections.emptyList();}
+        catch(RuntimeException e){return Collections.emptyList();}
     }
     void showSimChoices(LinearLayout root,Call c){
         List<PhoneAccountHandle> offered=offeredAccounts(c);
