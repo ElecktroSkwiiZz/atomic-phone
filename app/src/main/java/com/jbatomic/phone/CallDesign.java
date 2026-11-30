@@ -90,8 +90,8 @@ final class CallDesign {
             GradientDrawable d=Ui.shape(a,bg,Ui.rounding);if(active)d.setStroke(Ui.dp(a,2),Ui.BLUE);row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),d,null));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=Ui.dp(a,8);s.body.addView(row,lp);
             View symbol=icon(a,o.symbol,fg);row.addView(symbol,new LinearLayout.LayoutParams(Ui.dp(a,32),Ui.dp(a,32)));LinearLayout text=Ui.column(a);text.setPadding(Ui.dp(a,12),0,Ui.dp(a,8),0);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));text.addView(Ui.text(a,o.title,16,fg,true));text.addView(Ui.text(a,o.subtitle,12,fg,false));
-            RadioButton radio=new RadioButton(a);radio.setButtonTintList(ColorStateList.valueOf(active?Ui.BLUE:fg));radio.setChecked(active);radio.setClickable(false);radio.setFocusable(false);row.addView(radio,new LinearLayout.LayoutParams(-2,-2));
-            row.setContentDescription(o.title+", "+o.subtitle+(active?", "+t("sélectionné","selected"):""));row.setFocusable(true);row.setOnClickListener(v->{s.dialog.dismiss();action.accept(index);});
+            RadioButton radio=new RadioButton(a);radio.setButtonTintList(ColorStateList.valueOf(active?Ui.BLUE:fg));radio.setChecked(active);radio.setClickable(false);radio.setFocusable(false);radio.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(radio,new LinearLayout.LayoutParams(-2,-2));
+            row.setContentDescription(o.title+", "+o.subtitle+(active?", "+t("sélectionné","selected"):""));row.setFocusable(true);row.setSelected(active);row.setOnClickListener(v->{s.dialog.dismiss();action.accept(index);});
         }
         s.show(a);return s.dialog;
     }
