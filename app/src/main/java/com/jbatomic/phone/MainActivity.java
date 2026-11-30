@@ -14,6 +14,7 @@ import android.widget.*;
 import java.util.*;
 public class MainActivity extends Activity {
     EditText number; LinearLayout root,suggestions; HorizontalScrollView suggestionScroll; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false,roleDenied=false; String requestedRole;
+    PhoneAccountHandle selectedLine; boolean explicitLine=false; Button lineButton;
     String t(String f,String e){return Ui.t(f,e);}
     TelecomManager telecom(){return getSystemService(TelecomManager.class);}
     boolean allowed(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
@@ -22,8 +23,8 @@ public class MainActivity extends Activity {
     void appInfo(){try{startActivityForResult(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())),24);}catch(RuntimeException e){Ui.toast(this,t("Ouvrez Paramètres Android > Applications > ATOMIC Phone.","Open Android Settings > Apps > ATOMIC Phone."));}}
     String restrictedHelp(){return t("Android peut refuser un rôle sensible aux applications installées par APK. Si vous faites confiance à cette version de test, ouvrez la fiche de l’application, puis le menu ⋮ et « Autoriser les paramètres restreints » si disponible. Revenez ensuite et réessayez. Vous pouvez aussi continuer sans ce rôle.","Android may deny sensitive roles to sideloaded APKs. If you trust this test build, open App info, then the ⋮ menu and Allow restricted settings if available. Return and retry. You may also continue without this role.");}
     void roleHelp(){new AlertDialog.Builder(this).setTitle(t("Rôle non accordé","Role not granted")).setMessage(restrictedHelp()).setPositiveButton(t("Fiche de l’application","App info"),(d,w)->appInfo()).setNegativeButton(t("Fermer","Close"),null).show();}
-    @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null){draft=b.getString("draft","");tab=b.getInt("tab");step=b.getInt("step");setupMode=b.getBoolean("setup");waiting=b.getBoolean("waiting");roleDenied=b.getBoolean("roleDenied");requestedRole=b.getString("requestedRole");}else {tab=Ui.appearance(this).getInt("start",0);readIntent(getIntent());}if(setupMode)setup();else if(!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("seen",false))beginSetup();else showTab(tab);}
-    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("draft",draft);b.putInt("tab",tab);b.putInt("step",step);b.putBoolean("setup",setupMode);b.putBoolean("waiting",waiting);b.putBoolean("roleDenied",roleDenied);b.putString("requestedRole",requestedRole);}
+    @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null){draft=b.getString("draft","");tab=b.getInt("tab");step=b.getInt("step");setupMode=b.getBoolean("setup");waiting=b.getBoolean("waiting");roleDenied=b.getBoolean("roleDenied");requestedRole=b.getString("requestedRole");selectedLine=b.getParcelable("selectedLine");explicitLine=b.getBoolean("explicitLine");}else {tab=Ui.appearance(this).getInt("start",0);readIntent(getIntent());}if(setupMode)setup();else if(!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("seen",false))beginSetup();else showTab(tab);}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("draft",draft);b.putInt("tab",tab);b.putInt("step",step);b.putBoolean("setup",setupMode);b.putBoolean("waiting",waiting);b.putBoolean("roleDenied",roleDenied);b.putString("requestedRole",requestedRole);b.putParcelable("selectedLine",selectedLine);b.putBoolean("explicitLine",explicitLine);}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);readIntent(i);if(!setupMode)home();}
     void readIntent(Intent i){if(i!=null&&i.getData()!=null&&"tel".equals(i.getData().getScheme())){draft=i.getData().getSchemeSpecificPart();tab=0;}}
     void showTab(int n){stopPlayback();tab=n;switch(n){case 1:showRecords(true);break;case 2:showRecords(false);break;case 3:shield();break;case 4:settings();break;default:home();}}
@@ -54,7 +55,8 @@ public class MainActivity extends Activity {
         for(int row=0;row<4;row++){LinearLayout line=Ui.row(this);root.addView(line);for(int col=0;col<3;col++){final String k=keys[row*3+col];LinearLayout key=Ui.key(this,line,k,letters[row*3+col],()->insert(k));if(k.equals("0"))key.setOnLongClickListener(v->{insert("+");return true;});}}
         Ui.gap(this,root,8);LinearLayout actions=Ui.row(this);root.addView(actions);Button back=Ui.button(this,actions,"⌫",()->{int a=number.getSelectionStart(),b=number.getSelectionEnd();if(a<0||b<0){a=number.length();b=a;}int lo=Math.min(a,b),hi=Math.max(a,b);if(lo!=hi)number.getText().delete(lo,hi);else if(lo>0)number.getText().delete(lo-1,lo);});back.setContentDescription(t("Effacer un chiffre","Delete digit"));back.setOnLongClickListener(v->{number.setText("");return true;});Ui.weight(back);
         Button call=Ui.action(this,actions,t("Appeler","Call"),Ui.GREEN,Ui.foreground(Ui.GREEN),this::chooseLine);android.graphics.drawable.Drawable phone=getDrawable(R.drawable.ic_call_notification);if(phone!=null){phone=phone.mutate();phone.setTint(Ui.foreground(Ui.GREEN));call.setCompoundDrawablesRelativeWithIntrinsicBounds(phone,null,null,null);call.setCompoundDrawablePadding(Ui.dp(this,4));}Ui.weight(call);LinearLayout.LayoutParams cp=(LinearLayout.LayoutParams)call.getLayoutParams();cp.weight=2;call.setLayoutParams(cp);
-        TextView line=Ui.label(this,root,t("SIM / eSIM • sélection lors de l’appel","SIM / eSIM • choose when calling"),12);Ui.center(line);line.setTextColor(Ui.MUTED);
+        lineButton=Ui.button(this,root,t("Choisir la ligne","Choose line"),this::cycleLine);
+        refreshLineButton();
         Ui.button(this,root,t("Ajouter aux contacts","Add to contacts"),()->{String n=number.getText().toString().trim();if(n.isEmpty())return;try{startActivity(new Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE,n));}catch(RuntimeException e){Ui.toast(this,t("Application Contacts indisponible","Contacts app unavailable"));}});
     }
     static final class DialEntry{
@@ -120,7 +122,7 @@ public class MainActivity extends Activity {
         else if(req==24){if(setupMode)setup();else showTab(tab);}
         else if(req==11&&!setupMode){showTab(tab);if(requestedRole!=null&&!role(requestedRole))roleHelp();requestedRole=null;}
     }
-    @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);if(req==22&&setupMode)advanceSetup();else if((req==14||req==12)&&!setupMode)showTab(tab);else if(req==13&&!setupMode)Ui.toast(this,t("Appuyez sur Appeler pour continuer.","Tap Call to continue."));}
+    @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);if(req==22&&setupMode)advanceSetup();else if((req==14||req==12)&&!setupMode)showTab(tab);else if(req==13&&!setupMode){refreshLineButton();Ui.toast(this,t("Choisissez la ligne ou appuyez sur Appeler.","Choose the line or tap Call."));}}
     void settings(){page(4,t("Réglages","Settings"));LinearLayout c=Ui.card(this,root);Ui.title(this,c,t("Intégration Android","Android integration"));Ui.label(this,c,t("Téléphone par défaut : ","Default phone: ")+(role(RoleManager.ROLE_DIALER)?t("actif","active"):t("inactif","inactive")),15);Ui.label(this,c,t("Filtrage d’appels : ","Call screening: ")+(role(RoleManager.ROLE_CALL_SCREENING)?t("actif","active"):t("inactif","inactive")),15);
         Ui.action(this,c,t("Assistant de configuration","Setup assistant"),Ui.BLUE,Ui.foreground(Ui.BLUE),this::beginSetup);
         Ui.button(this,c,t("Téléphone par défaut (test)","Default phone (test)"),()->requestRole(RoleManager.ROLE_DIALER));
@@ -129,7 +131,7 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=34)Ui.button(this,c,t("Autorisation écran d’appel","Full-screen call permission"),()->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())));}catch(RuntimeException e){Ui.toast(this,t("Paramètre indisponible","Setting unavailable"));}});
         LinearLayout design=Ui.card(this,root);Ui.title(this,design,t("Apparence","Appearance"));Ui.button(this,design,t("Personnaliser le design","Customize design"),this::appearance);
         LinearLayout rec=Ui.card(this,root);Ui.title(this,rec,"ATOMIC Recorder");Ui.caption(this,rec,Recorder.supported(this)?t("Capture téléphonique privilégiée : compatibilité à tester.","Privileged call capture: compatibility untested."):t("Capture des deux voix non autorisée sur cet appareil.","Two-sided call capture is not permitted on this device."));Ui.button(this,rec,t("Mes enregistrements","My recordings"),this::recordings);
-        Ui.caption(this,root,"0.4.0-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        Ui.caption(this,root,"0.4.1-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void appearance(){
         page(4,t("Personnalisation","Customization"));SharedPreferences p=Ui.appearance(this);
@@ -158,35 +160,40 @@ public class MainActivity extends Activity {
     void recordings(){page(4,"ATOMIC Recorder");stopPlayback();Ui.caption(this,root,t("Fichiers audio privés, conservés uniquement sur cet appareil.","Private audio files stored only on this device."));java.io.File[] files=Recorder.directory(this).listFiles((dir,n)->n.endsWith(".m4a"));if(files==null||files.length==0)Ui.label(this,root,t("Aucun enregistrement","No recordings"),16);else{Arrays.sort(files,Comparator.comparingLong(java.io.File::lastModified).reversed());for(java.io.File file:files){LinearLayout item=Ui.card(this,root);Ui.label(this,item,java.text.DateFormat.getDateTimeInstance().format(new Date(file.lastModified())),16);LinearLayout actions=Ui.row(this);item.addView(actions);Ui.weight(Ui.button(this,actions,t("Lire","Play"),()->{stopPlayback();try{player=new android.media.MediaPlayer();player.setDataSource(file.getAbsolutePath());player.setOnCompletionListener(mp->stopPlayback());player.prepare();player.start();}catch(Exception e){stopPlayback();Ui.toast(this,t("Lecture impossible","Playback failed"));}}));Ui.weight(Ui.button(this,actions,t("Supprimer","Delete"),()->new AlertDialog.Builder(this).setMessage(t("Supprimer cet enregistrement ?","Delete this recording?")).setPositiveButton("OK",(d,w)->{stopPlayback();if(!file.delete())Ui.toast(this,t("Suppression impossible","Deletion failed"));recordings();}).setNegativeButton(t("Annuler","Cancel"),null).show()));}}
         Ui.button(this,root,t("Arrêter la lecture","Stop playback"),this::stopPlayback);Ui.button(this,root,t("Retour","Back"),this::settings);
     }
+    @Override protected void onResume(){super.onResume();if(tab==0&&!setupMode)refreshLineButton();}
+    List<PhoneAccountHandle> availableLines(){
+        if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)return Collections.emptyList();
+        try{return new ArrayList<>(telecom().getCallCapablePhoneAccounts());}catch(SecurityException ex){return Collections.emptyList();}catch(RuntimeException ex){return Collections.emptyList();}
+    }
+    PhoneAccountHandle effectiveLine(List<PhoneAccountHandle> live){
+        if(explicitLine)return live.contains(selectedLine)?selectedLine:null;
+        if(live.size()==1)return live.get(0);
+        try{PhoneAccountHandle preferred=telecom().getDefaultOutgoingPhoneAccount("tel");return live.contains(preferred)?preferred:null;}catch(RuntimeException ex){return null;}
+    }
+    String lineLabel(PhoneAccountHandle handle,List<PhoneAccountHandle> live){
+        if(handle==null)return t("Choisir la ligne","Choose line");
+        try{PhoneAccount a=telecom().getPhoneAccount(handle);if(a!=null&&a.getLabel()!=null)return a.getLabel().toString();}catch(RuntimeException ignored){}
+        return "SIM / eSIM "+(live.indexOf(handle)+1);
+    }
+    void refreshLineButton(){
+        if(lineButton==null||tab!=0||setupMode)return;
+        List<PhoneAccountHandle> live=availableLines();PhoneAccountHandle effective=effectiveLine(live);
+        String label=effective!=null?t("Ligne : ","Line: ")+lineLabel(effective,live):explicitLine?t("Ligne indisponible • changer","Line unavailable • change"):live.isEmpty()?t("SIM / eSIM • vérifier les lignes","SIM / eSIM • check lines"):t("Choisir la ligne","Choose line");
+        lineButton.setText(label+(live.size()>1?"  ↻":""));
+        lineButton.setContentDescription(label+". "+t("Appuyer pour changer de ligne","Tap to change line"));
+    }
+    void cycleLine(){
+        if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE},13);return;}
+        List<PhoneAccountHandle> live=availableLines();if(live.isEmpty()){Ui.toast(this,t("Aucune ligne disponible","No line available"));return;}
+        PhoneAccountHandle current=effectiveLine(live);
+        int index=live.indexOf(current);selectedLine=live.get((index+1)%live.size());explicitLine=true;refreshLineButton();
+    }
     void chooseLine(){
         String n=number.getText().toString().trim();if(n.isEmpty())return;
-        if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE},13);
-            return;
-        }
-        try{
-            List<PhoneAccountHandle> accounts=telecom().getCallCapablePhoneAccounts();
-            if(accounts.size()<2){place(n,accounts.isEmpty()?null:accounts.get(0));return;}
-            CallDesign.Choice[] options=new CallDesign.Choice[accounts.size()+1];
-            options[0]=new CallDesign.Choice(CallDesign.DEFAULT_LINE,t("Ligne par défaut du système","System default line"),t("Utiliser le choix configuré dans Android","Use the choice configured in Android"));
-            PhoneAccountHandle preferred=null;
-            try{preferred=telecom().getDefaultOutgoingPhoneAccount("tel");}catch(SecurityException ignored){}catch(RuntimeException ignored){}
-            int selected=0;
-            for(int i=0;i<accounts.size();i++){
-                PhoneAccountHandle handle=accounts.get(i);PhoneAccount account=telecom().getPhoneAccount(handle);
-                String label=account==null||account.getLabel()==null?"SIM / eSIM "+(i+1):account.getLabel().toString();
-                if(handle.equals(preferred))selected=i+1;
-                String subtitle=handle.equals(preferred)?t("Ligne par défaut • Android","Default line • Android"):t("Ligne disponible • SIM / eSIM","Available line • SIM / eSIM");
-                options[i+1]=new CallDesign.Choice(CallDesign.SIM,label,subtitle);
-            }
-            CallDesign.choices(this,t("Choisir la ligne","Choose line"),t("Sélectionnez la ligne pour cet appel","Select the line for this call"),options,selected,i->{
-                if(i==0){place(n,null);return;}
-                PhoneAccountHandle handle=accounts.get(i-1);
-                if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){Ui.toast(this,t("Autorisation de lecture des lignes refusée","Phone account permission denied"));return;}
-                try{if(telecom().getCallCapablePhoneAccounts().contains(handle))place(n,handle);else Ui.toast(this,t("Cette ligne n’est plus disponible","This line is no longer available"));}catch(SecurityException ex){Ui.toast(this,t("Autorisation refusée","Permission denied"));}catch(RuntimeException ex){Ui.toast(this,t("Ligne indisponible","Line unavailable"));}
-            });
-        }catch(SecurityException e){Ui.toast(this,t("Autorisation de lecture des lignes refusée. Vérifiez les paramètres Android.","Call-account permission denied. Check Android settings."));}
-        catch(RuntimeException e){Ui.toast(this,t("Impossible de lire les lignes","Unable to read call accounts"));}
+        if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE},13);return;}
+        List<PhoneAccountHandle> live=availableLines();PhoneAccountHandle handle=effectiveLine(live);
+        if(handle==null){refreshLineButton();Ui.toast(this,t("Sélectionnez une ligne disponible avant d’appeler","Select an available line before calling"));return;}
+        place(n,handle);
     }
     void place(String n,PhoneAccountHandle h){
         // Permissions may change while the SIM selection dialog is visible.
@@ -196,7 +203,8 @@ public class MainActivity extends Activity {
         }
         try{
             Bundle b=new Bundle();
-            if(h!=null)b.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,h);
+            if(h==null||checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED||!telecom().getCallCapablePhoneAccounts().contains(h)){refreshLineButton();Ui.toast(this,t("Ligne indisponible, choisissez une autre ligne","Line unavailable, choose another line"));return;}
+            b.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,h);
             telecom().placeCall(Uri.fromParts("tel",n,null),b);
         }catch(SecurityException e){
             Ui.toast(this,t("Autorisation d'appel refusée.","Call permission denied."));
