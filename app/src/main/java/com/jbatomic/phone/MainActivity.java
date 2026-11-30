@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
     void updateSuggestions(){
         if(suggestions==null||tab!=0||setupMode)return;
         suggestions.removeAllViews();String q=DialSearch.digits(draft);String identity=DialSearch.identity(draft);int found=0;
-        if(q.length()>=2&&draft.matches("[0-9+ .()-]+")&&checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED){
+        if(Advanced.suggestions(this)&&q.length()>=2&&draft.matches("[0-9+ .()-]+")&&checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED){
             for(DialEntry e:dialEntries){
                 if(e.identity.equals(identity)||!DialSearch.matchesEither(q,e.digits,e.identity,e.keys))continue;
                 TextView chip=Ui.text(this,e.name+" · "+e.number,12,Ui.foreground(Ui.PANEL),false);
@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,Ui.dp(this,48));lp.setMargins(0,0,Ui.dp(this,8),0);suggestions.addView(chip,lp);chip.setFocusable(true);chip.setOnClickListener(v->{number.setText(e.number);number.setSelection(number.length());});if(++found==5)break;
             }
         }
-        String publicName=PublicNumbers.lookup(draft);if(publicName!=null){TextView known=Ui.text(this,publicName,14,Ui.foreground(Ui.PANEL),true);known.setSingleLine(true);known.setGravity(android.view.Gravity.CENTER_VERTICAL);known.setPadding(Ui.dp(this,12),0,Ui.dp(this,12),0);Ui.surface(this,known,Ui.PANEL,Ui.rounding);suggestions.removeAllViews();suggestions.addView(known,new LinearLayout.LayoutParams(-2,Ui.dp(this,48)));found=1;}
+        String publicName=Advanced.lookup(this,draft);if(publicName!=null){TextView known=Ui.text(this,publicName,14,Ui.foreground(Ui.PANEL),true);known.setSingleLine(true);known.setGravity(android.view.Gravity.CENTER_VERTICAL);known.setPadding(Ui.dp(this,12),0,Ui.dp(this,12),0);Ui.surface(this,known,Ui.PANEL,Ui.rounding);suggestions.removeAllViews();suggestions.addView(known,new LinearLayout.LayoutParams(-2,Ui.dp(this,48)));found=1;}
         if(found==0){TextView hint=Ui.text(this,q.length()<2?t("Suggestions de contacts","Contact suggestions"):t("Aucune suggestion","No suggestions"),12,Ui.MUTED,false);hint.setSingleLine();hint.setGravity(android.view.Gravity.CENTER_VERTICAL);suggestions.addView(hint,new LinearLayout.LayoutParams(-2,-1));}
         if(suggestionScroll!=null)suggestionScroll.scrollTo(0,0);
     }
@@ -143,8 +143,21 @@ public class MainActivity extends Activity {
         settingRow(c,CallDesign.PERSON,t("Autorisations Android","Android permissions"),t("Contacts, historique, téléphone","Contacts, history, phone"),()->{ArrayList<String> p=new ArrayList<>(Arrays.asList(Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CONTACTS));if(role(RoleManager.ROLE_DIALER))p.add(Manifest.permission.READ_CALL_LOG);if(Build.VERSION.SDK_INT>=33)p.add(Manifest.permission.POST_NOTIFICATIONS);requestPermissions(p.toArray(new String[0]),12);});
         settingRow(c,CallDesign.DEFAULT_LINE,t("Fiche Android de l’application","Android app info"),"",this::appInfo);
         LinearLayout design=section(t("APPARENCE","APPEARANCE"));settingRow(design,CallDesign.KEYPAD,t("Personnaliser le design","Customize design"),t("Thèmes, couleurs et disposition","Themes, colors and layout"),this::appearance);
+        LinearLayout advanced=section(t("FONCTIONS AVANCÉES","ADVANCED FEATURES"));settingRow(advanced,CallDesign.KEYPAD,t("Fonctions avancées","Advanced features"),t("Soundboard, annuaire public et suggestions","Soundboard, public directory and suggestions"),this::advancedSettings);
         LinearLayout rec=section("ATOMIC RECORDER");settingRow(rec,CallDesign.RECORD,t("Mes enregistrements","My recordings"),Recorder.supported(this)?t("Capture privilégiée à tester","Privileged capture untested"):t("Capture des deux voix non autorisée","Two-sided capture not permitted"),this::recordings);
         Ui.caption(this,root,"ATOMIC Phone 0.5.0-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+    }
+    void advancedSettings(){
+        page(4,t("Fonctions avancées","Advanced features"));SharedPreferences prefs=Advanced.prefs(this);LinearLayout group=section(t("MODULES FACULTATIFS","OPTIONAL MODULES"));
+        switchRow(group,t("Identification des numéros publics","Public number identification"),t("Annuaire embarqué, sans connexion","Built-in directory, offline"),Advanced.directory(this),v->prefs.edit().putBoolean("directory",v).apply());
+        switchRow(group,t("Suggestions T9","T9 suggestions"),t("Recherche de contacts pendant la saisie","Search contacts while dialing"),Advanced.suggestions(this),v->prefs.edit().putBoolean("suggestions",v).apply());
+        switchRow(group,"Soundboard",t("Bouton de sons locaux pendant un appel","Local sound effects during a call"),Advanced.soundboard(this),v->{prefs.edit().putBoolean("soundboard",v).apply();advancedSettings();});
+        if(Advanced.soundboard(this))settingRow(group,CallDesign.SPEAKER,t("Tester les sons","Preview sounds"),t("Lecture locale uniquement","Local playback only"),()->Advanced.showSounds(this));
+        Ui.caption(this,root,t("La soundboard ne modifie pas la sortie audio et ne peut pas injecter directement les sons dans un appel téléphonique.","Soundboard does not change call routing and cannot inject sounds directly into cellular calls."));
+        settingRow(group,CallDesign.RESUME,t("Retour aux réglages","Back to settings"),"",this::settings);
+    }
+    void switchRow(LinearLayout parent,String title,String desc,boolean checked,java.util.function.Consumer<Boolean> action){
+        LinearLayout row=Ui.row(this);row.setPadding(Ui.dp(this,6),Ui.dp(this,10),Ui.dp(this,4),Ui.dp(this,10));int fg=Ui.foreground(Ui.PANEL);LinearLayout text=Ui.column(this);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));text.addView(Ui.text(this,title,15,fg,true));text.addView(Ui.text(this,desc,12,fg,false));Switch toggle=new Switch(this);toggle.setChecked(checked);toggle.setContentDescription(title);toggle.setThumbTintList(android.content.res.ColorStateList.valueOf(checked?Ui.BLUE:Ui.MUTED));row.addView(toggle);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));toggle.setOnCheckedChangeListener((v,on)->{toggle.setThumbTintList(android.content.res.ColorStateList.valueOf(on?Ui.BLUE:Ui.MUTED));action.accept(on);});
     }
     void appearance(){
         page(4,t("Personnalisation","Customization"));SharedPreferences p=Ui.appearance(this);
@@ -159,8 +172,8 @@ public class MainActivity extends Activity {
         option(layout,t("Hauteur des touches","Key height"),new String[]{t("Compact","Compact"),t("Normal","Normal"),t("Grand","Large")},i->{p.edit().putInt("keyHeight",new int[]{48,56,70}[i]).apply();appearance();});
         option(layout,t("Taille du texte","Text size"),new String[]{"90%","100%","115%","130%"},i->{p.edit().putFloat("scale",new float[]{.9f,1f,1.15f,1.3f}[i]).apply();appearance();});
         option(layout,t("Écran au démarrage","Start screen"),new String[]{t("Clavier","Dial"),t("Récents","Recents"),t("Contacts","Contacts")},i->{p.edit().putInt("start",i).apply();appearance();});
-        toggle(layout,t("Lettres du clavier","Keypad letters"),p.getBoolean("letters",true),v->p.edit().putBoolean("letters",v).apply());
-        toggle(layout,t("Retour haptique","Haptic feedback"),p.getBoolean("haptic",false),v->p.edit().putBoolean("haptic",v).apply());
+        switchRow(layout,t("Lettres du clavier","Keypad letters"),t("Afficher ABC, DEF…","Show ABC, DEF…"),p.getBoolean("letters",true),v->p.edit().putBoolean("letters",v).apply());
+        switchRow(layout,t("Retour haptique","Haptic feedback"),t("Vibration des touches","Key vibration"),p.getBoolean("haptic",false),v->p.edit().putBoolean("haptic",v).apply());
         settingRow(layout,CallDesign.RESUME,t("Réinitialiser l’apparence","Reset appearance"),t("Restaurer le thème Atomic","Restore Atomic theme"),()->{p.edit().clear().apply();appearance();});
         Ui.button(this,root,t("Retour aux réglages","Back to settings"),this::settings);
     }
@@ -266,23 +279,33 @@ public class MainActivity extends Activity {
         String num=history?CallLog.Calls.NUMBER:ContactsContract.CommonDataKinds.Phone.NUMBER;
         String where=null;String[] args=null;if(history&&historyFilter>0){where=CallLog.Calls.TYPE+"=?";args=new String[]{String.valueOf(new int[]{0,CallLog.Calls.MISSED_TYPE,CallLog.Calls.INCOMING_TYPE,CallLog.Calls.OUTGOING_TYPE}[historyFilter])};}
         try(Cursor c=getContentResolver().query(uri,history?new String[]{name,num,CallLog.Calls.TYPE,CallLog.Calls.DATE}:new String[]{name,num},where,args,history?CallLog.Calls.DATE+" DESC":name+" ASC")){
-            int count=0;while(c!=null&&c.moveToNext()&&count<500){String label=c.getString(0),n=c.getString(1);if(n==null)continue;String norm=ShieldRules.normalize(n);boolean fav=getSharedPreferences("favorites",MODE_PRIVATE).getStringSet("numbers",Collections.emptySet()).contains(norm);if(!history&&favoriteOnly&&!fav)continue;count++;LinearLayout item=Ui.card(this,entries);String known=PublicNumbers.lookup(n);String display=known!=null?known:label==null||label.isEmpty()?n:label;Ui.label(this,item,(fav?"★  ":"")+display,17);if(!display.equals(n))Ui.caption(this,item,n);if(history){int type=c.getInt(2);String direction=type==CallLog.Calls.MISSED_TYPE?t("Manqué","Missed"):type==CallLog.Calls.INCOMING_TYPE?t("Entrant","Incoming"):type==CallLog.Calls.OUTGOING_TYPE?t("Sortant","Outgoing"):type==CallLog.Calls.BLOCKED_TYPE?t("Bloqué","Blocked"):t("Autre","Other");Ui.caption(this,item,direction+" • "+java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(new Date(c.getLong(3))));}item.setTag((display+" "+n).toLowerCase(Locale.ROOT));Ui.surface(this,item,Ui.PANEL,20);item.setFocusable(true);item.setOnClickListener(v->{draft=n;home();});item.setOnLongClickListener(v->{numberActions(n,history);return true;});}if(entries.getChildCount()==0)Ui.caption(this,entries,t("Aucun résultat","No entries"));search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int co,int a){}public void afterTextChanged(android.text.Editable e){}public void onTextChanged(CharSequence s,int st,int before,int count){String q=s.toString().toLowerCase(Locale.ROOT);for(int i=0;i<entries.getChildCount();i++){android.view.View v=entries.getChildAt(i);v.setVisibility(v.getTag()==null||v.getTag().toString().contains(q)?android.view.View.VISIBLE:android.view.View.GONE);}}});
+            int count=0;while(c!=null&&c.moveToNext()&&count<500){String label=c.getString(0),n=c.getString(1);if(n==null)continue;String norm=ShieldRules.normalize(n);boolean fav=getSharedPreferences("favorites",MODE_PRIVATE).getStringSet("numbers",Collections.emptySet()).contains(norm);if(!history&&favoriteOnly&&!fav)continue;count++;LinearLayout item=Ui.card(this,entries);String known=Advanced.lookup(this,n);String display=known!=null?known:label==null||label.isEmpty()?n:label;Ui.label(this,item,(fav?"★  ":"")+display,17);if(!display.equals(n))Ui.caption(this,item,n);if(history){int type=c.getInt(2);String direction=type==CallLog.Calls.MISSED_TYPE?t("Manqué","Missed"):type==CallLog.Calls.INCOMING_TYPE?t("Entrant","Incoming"):type==CallLog.Calls.OUTGOING_TYPE?t("Sortant","Outgoing"):type==CallLog.Calls.BLOCKED_TYPE?t("Bloqué","Blocked"):t("Autre","Other");Ui.caption(this,item,direction+" • "+java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(new Date(c.getLong(3))));}item.setTag((display+" "+n).toLowerCase(Locale.ROOT));Ui.surface(this,item,Ui.PANEL,20);item.setFocusable(true);item.setOnClickListener(v->{draft=n;home();});item.setOnLongClickListener(v->{numberActions(n,history);return true;});}if(entries.getChildCount()==0)Ui.caption(this,entries,t("Aucun résultat","No entries"));search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int co,int a){}public void afterTextChanged(android.text.Editable e){}public void onTextChanged(CharSequence s,int st,int before,int count){String q=s.toString().toLowerCase(Locale.ROOT);for(int i=0;i<entries.getChildCount();i++){android.view.View v=entries.getChildAt(i);v.setVisibility(v.getTag()==null||v.getTag().toString().contains(q)?android.view.View.VISIBLE:android.view.View.GONE);}}});
         }catch(SecurityException e){Ui.label(this,root,t("Autorisation refusée","Permission denied"),16);}
         catch(RuntimeException e){Ui.label(this,root,t("Accès indisponible","Access unavailable"),16);}
     }
     void shield(){
-        page(3,"ATOMIC Shield");SharedPreferences p=getSharedPreferences("shield",MODE_PRIVATE);LinearLayout state=Ui.card(this,root);Ui.title(this,state,role(RoleManager.ROLE_CALL_SCREENING)&&p.getBoolean("enabled",false)?t("Protection active","Protection active"):t("Protection inactive","Protection inactive"));Ui.caption(this,state,t("Filtrage local • aucune donnée envoyée","Local screening • no data sent"));Ui.label(this,state,t("Appels bloqués : ","Blocked calls: ")+p.getInt("count",0),17);
-        Ui.button(this,root,t("Activer le rôle de filtrage","Enable screening role"),()->requestRole(RoleManager.ROLE_CALL_SCREENING));
-        Switch enabled=new Switch(this);enabled.setTextColor(Ui.TEXT);enabled.setText(t("Filtrage local","Local screening"));enabled.setChecked(p.getBoolean("enabled",false));root.addView(enabled);enabled.setOnCheckedChangeListener((v,b)->{p.edit().putBoolean("enabled",b).apply();shield();});
-        Switch prefixes=new Switch(this);prefixes.setTextColor(Ui.TEXT);prefixes.setText(t("Bloquer les préfixes automatisés FR","Block French automated prefixes"));prefixes.setChecked(p.getBoolean("prefixes",false));root.addView(prefixes);prefixes.setOnCheckedChangeListener((v,b)->p.edit().putBoolean("prefixes",b).apply());
-        Ui.label(this,root,t("Ces préfixes peuvent aussi correspondre à des appels légitimes. Désactivé par défaut.","These prefixes may include legitimate calls. Off by default."),14);
-        EditText entry=new EditText(this);entry.setTextColor(Ui.TEXT);entry.setHintTextColor(Ui.MUTED);entry.setInputType(android.text.InputType.TYPE_CLASS_PHONE);entry.setHint(t("Numéro à bloquer","Number to block"));root.addView(entry);
-        Ui.button(this,root,t("Ajouter à la liste noire","Add to block list"),()->{if(setNumberRule(entry.getText().toString(),"blocked","trusted"))shield();});
-        Ui.button(this,root,t("Ajouter à la liste blanche","Add to trusted list"),()->{if(setNumberRule(entry.getText().toString(),"trusted","blocked"))shield();});
-        Ui.caption(this,root,t("Liste blanche prioritaire","Trusted list takes priority"));for(String n:new TreeSet<>(p.getStringSet("trusted",Collections.emptySet())))Ui.button(this,root,n+"  ×",()->{Set<String>s=new HashSet<>(p.getStringSet("trusted",Collections.emptySet()));s.remove(n);p.edit().putStringSet("trusted",s).apply();shield();});
-        Ui.caption(this,root,t("Liste noire","Blocked numbers"));
-        for(String n:new TreeSet<>(p.getStringSet("blocked",Collections.emptySet())))Ui.button(this,root,n+"  ×",()->new AlertDialog.Builder(this).setMessage(t("Débloquer ce numéro ?","Unblock this number?")).setNegativeButton(t("Annuler","Cancel"),null).setPositiveButton("OK",(d,w)->{Set<String>s=new HashSet<>(p.getStringSet("blocked",Collections.emptySet()));s.remove(n);p.edit().putStringSet("blocked",s).apply();shield();}).show());
-        Ui.button(this,root,t("Retour","Back"),this::home);
+        page(3,"ATOMIC Shield");SharedPreferences p=getSharedPreferences("shield",MODE_PRIVATE);
+        boolean granted=role(RoleManager.ROLE_CALL_SCREENING),enabled=p.getBoolean("enabled",false);
+        LinearLayout state=section(t("ÉTAT DE LA PROTECTION","PROTECTION STATUS"));
+        LinearLayout top=Ui.row(this);state.addView(top);int fg=Ui.foreground(Ui.PANEL);
+        top.addView(CallDesign.icon(this,CallDesign.DEFAULT_LINE,granted&&enabled?Ui.GREEN:fg),new LinearLayout.LayoutParams(Ui.dp(this,32),Ui.dp(this,32)));
+        LinearLayout details=Ui.column(this);details.setPadding(Ui.dp(this,10),0,0,0);top.addView(details,new LinearLayout.LayoutParams(0,-2,1));details.addView(Ui.text(this,granted&&enabled?t("Protection active","Protection active"):t("Protection inactive","Protection inactive"),19,fg,true));details.addView(Ui.text(this,t("Appels bloqués : ","Blocked calls: ")+p.getInt("count",0),13,fg,false));
+        LinearLayout protection=section(t("PROTECTION LOCALE","LOCAL PROTECTION"));
+        settingRow(protection,CallDesign.DEFAULT_LINE,t("Rôle de filtrage Android","Android screening role"),active(granted),()->requestRole(RoleManager.ROLE_CALL_SCREENING));
+        switchRow(protection,t("Filtrage local","Local screening"),t("Appliquer les listes et les règles locales","Apply local lists and rules"),enabled,on->{p.edit().putBoolean("enabled",on).apply();shield();});
+        switchRow(protection,t("Préfixes automatisés français","French automated prefixes"),t("Peut aussi bloquer des appels légitimes","May also block legitimate calls"),p.getBoolean("prefixes",false),on->p.edit().putBoolean("prefixes",on).apply());
+        ruleSection(p,"blocked","trusted",t("LISTE NOIRE","BLOCK LIST"),t("Numéros à bloquer","Numbers to block"));
+        ruleSection(p,"trusted","blocked",t("LISTE BLANCHE","TRUSTED LIST"),t("Exceptions prioritaires","Priority exceptions"));
+        Ui.caption(this,root,t("Aucun numéro ni contact envoyé vers un serveur.","No numbers or contacts sent to a server."));
+    }
+    void ruleSection(SharedPreferences p,String key,String other,String title,String subtitle){
+        LinearLayout group=section(title);group.addView(Ui.text(this,subtitle,12,Ui.foreground(Ui.PANEL),false));
+        settingRow(group,CallDesign.SIM,t("Ajouter un numéro","Add number"),"",()->{
+            EditText entry=new EditText(this);entry.setSingleLine();entry.setInputType(android.text.InputType.TYPE_CLASS_PHONE);entry.setHint(t("Numéro de téléphone","Phone number"));
+            new AlertDialog.Builder(this).setTitle(title).setView(entry).setPositiveButton(t("Ajouter","Add"),(d,w)->{if(setNumberRule(entry.getText().toString(),key,other))shield();}).setNegativeButton(t("Annuler","Cancel"),null).show();
+        });
+        Set<String> entries=new TreeSet<>(p.getStringSet(key,Collections.emptySet()));if(entries.isEmpty())group.addView(Ui.text(this,t("Aucun numéro","No numbers"),13,Ui.foreground(Ui.PANEL),false));
+        for(String n:entries)settingRow(group,CallDesign.EAR,n,t("Appuyer pour retirer","Tap to remove"),()->new AlertDialog.Builder(this).setMessage(t("Retirer ce numéro ?","Remove this number?")).setPositiveButton("OK",(d,w)->{Set<String> set=new HashSet<>(p.getStringSet(key,Collections.emptySet()));set.remove(n);p.edit().putStringSet(key,set).apply();shield();}).setNegativeButton(t("Annuler","Cancel"),null).show());
     }
     boolean setNumberRule(String raw,String target,String other){
         String n=ShieldRules.normalize(raw);if(n.length()<7){Ui.toast(this,t("Numéro invalide","Invalid number"));return false;}
