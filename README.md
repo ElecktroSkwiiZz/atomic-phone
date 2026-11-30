@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.3.1-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
+**0.3.2-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI (no third-party runtime dependencies).
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -9,7 +9,7 @@ Advanced Android dialer with local spam protection, multi-SIM and eSIM support, 
 - ATOMIC Shield: opt-in screening role, explicit block list and opt-in French automated-number-prefix filtering. Prefixes are not proof of fraud; default is allow. Private/unknown callers are allowed by default.
 - ATOMIC Recorder: optional manual two-sided capture only when Android grants the privileged CAPTURE_AUDIO_OUTPUT permission and microphone permission. Explicit consent confirmation, red on-screen REC status, stop on screen exit or call change, private local M4A playback and deletion. Ordinary APK installations cannot receive the privileged permission. Actual device recording remains unvalidated. No automatic recording or root bypass.
 - No INTERNET permission, ads, analytics, upload or cloud costs. No root needed for current features.
-- New compact header and handset logo (assets/logo.svg). Appearance studio: five presets, custom colors, key height, rounded shapes, text sizing, haptics, keypad letters and start screen. Local T9 suggestions (up to 2,000 contact phone entries), local favorites, call history filters, calendar reminder handoff, trusted-list override and blocked-call counter. Community caller ID, reverse directory and visual voicemail require further work.
+- New compact header and handset logo (assets/logo.svg). Appearance studio: five presets, custom colors, key height, rounded shapes, text sizing, haptics, keypad letters and start screen. Fixed-height horizontally scrolling T9 suggestions (up to 2,000 distinct contact phone entries), French number deduplication, dial-pad-only input without the system IME, local favorites, call history filters, calendar reminder handoff, trusted-list override and blocked-call counter. Community caller ID, reverse directory and visual voicemail require further work.
 
 ## Build
 JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug :app:lintDebug`. Run the pure Java Shield and T9 tests with `bash scripts/test-shield.sh`. The manual GitHub Actions workflow uses a standard Linux runner and produces a debug APK artifact for 3 days. No automated paid services or deployment.
