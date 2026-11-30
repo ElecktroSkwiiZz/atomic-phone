@@ -22,7 +22,7 @@ final class AppUpdates {
     private static final long DAY=86400000L, MAX_APK=100L*1024*1024;
     private final MainActivity a;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private boolean visible,busy,closed;
+    private boolean visible,busy,closed,permissionReturned;
     private File pending;
     private long pendingVersion;
     AppUpdates(MainActivity a){this.a=a;}
@@ -42,6 +42,7 @@ final class AppUpdates {
     String currentLabel(){try{return versionName()+" • "+(trusted(installed())?t("Signature officielle","Official signature"):t("Version de test non signée officiellement","Unofficial test signature"));}catch(Exception e){return versionName();}}
     void resume(){
         visible=true;
+        if(permissionReturned){permissionReturned=false;if(pending!=null&&a.getPackageManager().canRequestPackageInstalls()){install();return;}}
         if(!a.setupMode&&automatic()&&System.currentTimeMillis()-prefs().getLong("last_check",0)>=DAY)check(false);
     }
     void pause(){visible=false;}
@@ -126,7 +127,7 @@ final class AppUpdates {
             File ready=null;String error=null;File temp=null;
             try{
                 File dir=new File(a.getCacheDir(),"updates");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Storage unavailable");
-                temp=File.createTempFile("atomic-",".part",dir);
+                temp=File.createTempFile("atomic-download-",".apk",dir);
                 HttpURLConnection c=connect(new URL(release.url),true);
                 MessageDigest digest=MessageDigest.getInstance("SHA-256");long total=0;
                 try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(temp)){
@@ -159,7 +160,7 @@ final class AppUpdates {
         if(!trusted(old)||!trusted(p)||!a.getPackageName().equals(p.packageName)||p.getLongVersionCode()!=version||version<=old.getLongVersionCode())
             throw new SecurityException("Package, signer or version mismatch");
     }
-    void returnFromPermission(){if(pending!=null&&a.getPackageManager().canRequestPackageInstalls())a.getWindow().getDecorView().post(()->install());}
+    void returnFromPermission(){permissionReturned=true;}
     private void install(){
         if(!safeUi()||pending==null)return;
         try{
