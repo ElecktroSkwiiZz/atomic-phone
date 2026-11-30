@@ -57,10 +57,24 @@ public class CallActivity extends Activity {
         try{PhoneAccount account=getSystemService(TelecomManager.class).getPhoneAccount(handle);return account==null||account.getLabel()==null?"":account.getLabel().toString();}catch(SecurityException e){return "";}catch(RuntimeException e){return "";}
     }
     void closeSounds(){if(soundDialog!=null){soundDialog.dismiss();soundDialog=null;soundCall=null;}}
-    void openSounds(Call c){if(!current(c)||c.getState()!=Call.STATE_ACTIVE)return;closeSounds();soundCall=c;soundDialog=Advanced.showSounds(this);}
+    boolean soundAllowed(Call c){
+        AtomicInCallService service=AtomicInCallService.instance;
+        if(c==null||service==null||service.calls.size()!=1||c.getState()!=Call.STATE_ACTIVE)return false;
+        try{
+            android.net.Uri handle=c.getDetails().getHandle();
+            if(handle==null||!"tel".equals(handle.getScheme()))return false;
+            String n=handle.getSchemeSpecificPart();
+            return !android.telephony.PhoneNumberUtils.isEmergencyNumber(n)&&!getSystemService(android.telephony.TelephonyManager.class).isEmergencyNumber(n);
+        }catch(RuntimeException e){return false;}
+    }
+    void openSounds(Call c){
+        if(!current(c)||!soundAllowed(c))return;
+        if(!PrivilegedSound.ready()){Ui.toast(this,t("Autorisez Shizuku ou Sui dans les fonctions avancées avant l’appel.","Authorize Shizuku or Sui in advanced features before the call."));return;}
+        closeSounds();soundCall=c;soundDialog=Advanced.showSounds(this,true);
+    }
     void render(){
         if(!foreground)return;
-        AtomicInCallService s=AtomicInCallService.instance;Call c=s==null?null:s.current();if(soundDialog!=null&&(c==null||c!=soundCall||c.getState()!=Call.STATE_ACTIVE))closeSounds();
+        AtomicInCallService s=AtomicInCallService.instance;Call c=s==null?null:s.current();if(soundDialog!=null&&(c==null||c!=soundCall||!soundAllowed(c)))closeSounds();
         if(picker!=null&&(c!=pickerCall||c==null||c.getState()==Call.STATE_DISCONNECTED||c.getState()==Call.STATE_DISCONNECTING||(c.getState()!=Call.STATE_ACTIVE&&pickerRoute==-1)))closePicker();
         
         if(recorder.running()&&(c!=recordingCall||c==null||c.getState()!=Call.STATE_ACTIVE||s.calls.size()!=1))stopRecording();if(c==null){closePicker();finish();return;}
@@ -86,7 +100,7 @@ public class CallActivity extends Activity {
             if(changing)Ui.caption(this,root,t("Changement audio en cours…","Changing audio output…"));
             else if(next!=0&&next!=route)Ui.caption(this,root,t("Audio : appuyez pour passer à ","Audio: tap to switch to ")+routeName(next));
             Ui.gap(this,root,8);
-            if(Advanced.soundboard(this)&&c.getState()==Call.STATE_ACTIVE&&!recorder.running())CallDesign.primary(this,root,CallDesign.MUSIC,"Soundboard",Ui.PANEL,()->openSounds(c));
+            if(Advanced.soundboard(this)&&soundAllowed(c)&&!recorder.running())CallDesign.primary(this,root,CallDesign.MUSIC,"Soundboard",Ui.PANEL,()->openSounds(c));
             if(recorder.running()){
                 TextView warning=Ui.text(this,t("● REC — Enregistrement en cours","● REC — Recording in progress"),16,0xffffffff,true);warning.setBackground(Ui.shape(this,0xffa82035,12));warning.setPadding(Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12));root.addView(warning);
                 CallDesign.primary(this,root,CallDesign.RECORD,t("Arrêter REC","Stop REC"),0xffa82035,()->{stopRecording();render();});

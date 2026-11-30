@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.5.1-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
+**0.6.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI (no third-party runtime dependencies).
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -32,3 +32,8 @@ Keep the original dialer available and only change the default on a non-critical
 ## 0.5.1 alpha
 - Dedicated settings icons; keypad dots are reserved for the dial pad.
 - Soundboard uses MediaPlayer with generated PCM WAV effects, explicit playback errors, media-volume feedback and a stop control. Import user-selected audio through Android's document picker into private storage (20 MiB per file, up to 40 files); preview and delete copies in Advanced features > Manage my sounds. No broad storage permissions or new dependencies. In-call playback is device-dependent; no uplink injection or forced call routing. Verify media playback, import, persistence, deletion, and call audio on a real device.
+
+## 0.6.0 alpha (experimental privileged soundboard)
+- In-call soundboard has no local/standard fallback. Android 13+ only, one active non-emergency cellular call, explicit Shizuku authorization in Advanced features. Shizuku started via ADB runs the restricted audio service as shell; root-started Shizuku or Magisk/Sui runs it as root. No standalone su commands or system modifications. Root and shell use the same platform API; vendor audio policies can reject either.
+- The ordinary app decodes selected files to PCM; a narrowly scoped UserService accepts PCM only and creates a call-uplink AudioTrack with CALL_REDIRECT_PSTN and USAGE_CALL_ASSISTANT. It does not record, mute or change Telecom routing. Playback stops on sheet close, activity pause, call change, service disconnection or audio-mode change. A successful write is not proof of remote audibility. Local preview remains only in the file library outside calls.
+- Manual real-device verification required: authorize Shizuku, place a consenting test call, play a short built-in effect, check remote audibility, microphone continuity, stop, disconnect, then try custom files. Android versions, firmware, root and shell attribution are unvalidated. No network permission added by application code. Shizuku API/provider 13.1.5 from Maven Central.

@@ -16,7 +16,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.UUID;
 
-/** Private, local sound effects. Does not change Telecom routing or inject into its uplink. */
+/** Private sound library; local preview outside calls, privileged injection inside calls. */
 final class Advanced {
     private static final long MAX_BYTES=20L*1024*1024;
     private static final int MAX_FILES=40;
@@ -68,25 +68,27 @@ final class Advanced {
             if(!temp.renameTo(target))throw new IOException(t("Enregistrement du fichier impossible","Unable to save file"));
         }finally{if(temp.exists()&&!temp.delete())android.util.Log.w("AtomicSoundboard","Temporary file cleanup failed");}
     }
-    static android.app.Dialog showSounds(Activity a){
-        CallDesign.Sheet s=new CallDesign.Sheet(a,"Soundboard",t("Lecture locale • pendant un appel, Android peut limiter le son. L’interlocuteur ne reçoit pas directement les effets.","Local playback • Android may limit sound during calls. Effects are not sent directly to the other party."));
+    static android.app.Dialog showSounds(Activity a,boolean inCall){
+        CallDesign.Sheet s=new CallDesign.Sheet(a,"Soundboard",inCall?t("Injection expérimentale • moteur privilégié uniquement. Confirmez que votre interlocuteur entend le son.","Experimental injection • privileged engine only. Confirm the recipient can hear the sound."):t("Préécoute hors appel • ne transmet aucun son.","Outside-call preview • no transmission."));
         TextView status=Ui.label(a,s.body,t("Choisissez un son","Choose a sound"),13);
         final Playback playback=new Playback(a,status);
+        final PrivilegedSound.Session injection=inCall?new PrivilegedSound.Session(a,status):null;
+        if(inCall)status.setText(PrivilegedSound.status());
         String[] names={t("Bip court","Short beep"),t("Double bip","Double beep"),t("Confirmation","Confirmation"),t("Signal bref","Short signal")};
         for(int i=0;i<names.length;i++){
             final int index=i;
             CallDesign.primary(a,s.body,CallDesign.MUSIC,names[i],Ui.PANEL,()->{
-                try{File wav=new File(a.getCacheDir(),"atomic_effect_v1_"+index+".wav");if(!wav.isFile()||wav.length()<44){try(OutputStream out=new FileOutputStream(wav)){out.write(SoundWave.effect(index));}}playback.play(wav,names[index]);}
+                try{File wav=new File(a.getCacheDir(),"atomic_effect_v1_"+index+".wav");if(!wav.isFile()||wav.length()<44){try(OutputStream out=new FileOutputStream(wav)){out.write(SoundWave.effect(index));}}if(inCall)injection.play(wav,names[index]);else playback.play(wav,names[index]);}
                 catch(Exception e){playback.fail();}
             });
         }
         File[] files=sounds(a);
         if(files.length>0){
             Ui.caption(a,s.body,t("MES SONS","MY SOUNDS"));
-            for(File f:files)CallDesign.primary(a,s.body,CallDesign.MUSIC,name(f),Ui.PANEL,()->playback.play(f,name(f)));
+            for(File f:files)CallDesign.primary(a,s.body,CallDesign.MUSIC,name(f),Ui.PANEL,()->{if(inCall)injection.play(f,name(f));else playback.play(f,name(f));});
         }
-        CallDesign.primary(a,s.body,CallDesign.STOP,t("Arrêter","Stop"),Ui.PANEL,()->{playback.stop();status.setText(t("Lecture arrêtée","Playback stopped"));});
-        s.dialog.setOnDismissListener(d->playback.stop());
+        CallDesign.primary(a,s.body,CallDesign.STOP,t("Arrêter","Stop"),Ui.PANEL,()->{if(inCall)injection.stop();else playback.stop();status.setText(t("Lecture arrêtée","Playback stopped"));});
+        s.dialog.setOnDismissListener(d->{playback.stop();if(injection!=null)injection.close();});
         s.show(a);
         if(!(a instanceof CallActivity))s.dialog.setVolumeControlStream(AudioManager.STREAM_MUSIC);
         return s.dialog;

@@ -1,0 +1,184 @@
+package com.jbatomic.phone;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ComponentName;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.media.*;
+import android.os.*;
+import android.widget.TextView;
+import java.io.File;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import rikka.shizuku.Shizuku;
+
+/** Shizuku shell or root/Sui only. No local fallback during calls. */
+final class PrivilegedSound {
+    static String t(String f,String e){return Ui.t(f,e);}
+    static boolean ready(){
+        try{return Build.VERSION.SDK_INT>=33&&Shizuku.pingBinder()&&Shizuku.getVersion()>=13&&Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED&&(Shizuku.getUid()==0||Shizuku.getUid()==2000);}
+        catch(RuntimeException e){return false;}
+    }
+    static String status(){
+        if(Build.VERSION.SDK_INT<33)return t("Android 13 minimum","Android 13 minimum");
+        try{
+            if(!Shizuku.pingBinder())return t("Shizuku / Sui non démarré","Shizuku / Sui not running");
+            if(Shizuku.getVersion()<13)return t("Shizuku 13+ requis","Shizuku 13+ required");
+            if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED)return t("Autorisation requise","Permission required");
+            if(Shizuku.getUid()==0)return t("Root / Magisk (Sui ou Shizuku) • autorisé","Root / Magisk (Sui or Shizuku) • authorized");
+            if(Shizuku.getUid()==2000)return t("Shizuku ADB • autorisé","Shizuku ADB • authorized");
+        }catch(RuntimeException ignored){}
+        return t("Moteur indisponible","Engine unavailable");
+    }
+    static void setup(Activity a){
+        if(Build.VERSION.SDK_INT>=33&&Shizuku.pingBinder()){
+            try{
+                if(Shizuku.getVersion()>=13&&Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED&&!Shizuku.shouldShowRequestPermissionRationale()){
+                    Shizuku.requestPermission(903);return;
+                }
+            }catch(RuntimeException ignored){}
+        }
+        new AlertDialog.Builder(a).setTitle(t("Moteur audio privilégié","Privileged audio engine"))
+            .setMessage(status()+"\n\n"+t("Sans root : démarrez Shizuku par débogage sans fil puis autorisez ATOMIC Phone.\nAvec root : démarrez Shizuku en root ou utilisez Sui (Magisk).\nLe son est injecté uniquement pendant un appel actif. Test réel requis.","Without root: start Shizuku using wireless debugging and authorize ATOMIC Phone.\nWith root: start Shizuku as root or use Sui (Magisk).\nSound is injected only in active calls. Real-world test required."))
+            .setPositiveButton("OK",null).show();
+    }
+    private static final AtomicInteger TOKENS=new AtomicInteger();
+    static final class Session {
+        final Activity a;final TextView status;
+        final Handler handler=new Handler(Looper.getMainLooper());
+        final ExecutorService worker=Executors.newSingleThreadExecutor();
+        final Shizuku.UserServiceArgs args;
+        volatile IUplink remote;volatile int generation;volatile boolean closed;
+        boolean bound;File queued;String title;
+        final ServiceConnection connection=new ServiceConnection(){
+            @Override public void onServiceConnected(ComponentName n,IBinder b){
+                if(closed)return;
+                remote=IUplink.Stub.asInterface(b);
+                try{b.linkToDeath(()->handler.post(()->lost()),0);}catch(RemoteException e){lost();return;}
+                if(queued!=null)launch();
+            }
+            @Override public void onServiceDisconnected(ComponentName n){lost();}
+        };
+        Session(Activity a,TextView status){
+            this.a=a;this.status=status;
+            args=new Shizuku.UserServiceArgs(new ComponentName(a,UplinkService.class)).processNameSuffix("uplink").daemon(false).version(10).tag("atomic-uplink");
+        }
+        void lost(){remote=null;queued=null;generation=TOKENS.incrementAndGet();if(!closed)status.setText(t("Service audio déconnecté","Audio service disconnected"));}
+        void play(File file,String name){
+            if(closed)return;
+            stop();
+            if(!ready()){status.setText(t("Moteur privilégié indisponible","Privileged engine unavailable"));return;}
+            queued=file;title=name;
+            status.setText(t("Connexion / préparation : ","Connecting / preparing: ")+name);
+            if(remote!=null){launch();return;}
+            if(bound){status.setText(t("Service indisponible, fermez et rouvrez la Soundboard","Service unavailable, close and reopen Soundboard"));return;}
+            try{
+                bound=true;Shizuku.bindUserService(args,connection);
+                final int id=generation;
+                handler.postDelayed(()->{if(!closed&&id==generation&&remote==null){queued=null;status.setText(t("Délai de connexion dépassé","Connection timed out"));}},8000);
+            }catch(RuntimeException e){bound=false;queued=null;status.setText(e.toString());}
+        }
+        void launch(){
+            final File file=queued;final String name=title;final IUplink service=remote;final int id=generation;
+            queued=null;if(file==null||service==null||closed)return;
+            worker.execute(()->{
+                try{
+                    decode(file,new Sink(){
+                        public void open(int rate,int channels)throws Exception{
+                            check(id);service.open(id,rate,channels);check(id);
+                            update(id,t("Injection en cours : ","Injecting: ")+name);
+                        }
+                        public void write(byte[] pcm)throws Exception{
+                            int offset=0;long stall=SystemClock.elapsedRealtime();
+                            while(offset<pcm.length){
+                                check(id);int size=Math.min(16384,pcm.length-offset);
+                                int n=service.push(id,Arrays.copyOfRange(pcm,offset,offset+size));
+                                if(n>0){offset+=n;stall=SystemClock.elapsedRealtime();}
+                                else{if(SystemClock.elapsedRealtime()-stall>2500)throw new IllegalStateException("Audio output stalled");Thread.sleep(10);}
+                            }
+                        }
+                    },()->check(id));
+                    long deadline=SystemClock.elapsedRealtime()+3000;
+                    while(service.pending(id)>0){check(id);if(SystemClock.elapsedRealtime()>deadline)throw new IllegalStateException("Audio drain timed out");Thread.sleep(20);}
+                    update(id,t("Injection terminée • audibilité distante à confirmer","Injection finished • confirm remote audibility"));
+                }catch(Exception e){update(id,t("Échec : ","Failed: ")+e.getMessage());}
+                finally{try{service.stop(id);}catch(Exception ignored){}}
+            });
+        }
+        void check(int id)throws InterruptedException{if(closed||id!=generation||Thread.currentThread().isInterrupted())throw new InterruptedException();}
+        void update(int id,String text){handler.post(()->{if(!closed&&id==generation)status.setText(text);});}
+        void stop(){
+            int previous=generation;generation=TOKENS.incrementAndGet();queued=null;
+            IUplink s=remote;if(s!=null)try{s.stop(previous);}catch(Exception ignored){}
+        }
+        void close(){
+            stop();closed=true;worker.shutdownNow();
+            if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}
+            bound=false;remote=null;
+        }
+    }
+    interface Sink{void open(int rate,int channels)throws Exception;void write(byte[] pcm)throws Exception;}
+    interface Cancel{void check()throws InterruptedException;}
+    private static int val(MediaFormat f,String key,int fallback){return f.containsKey(key)?f.getInteger(key):fallback;}
+    private static int frameSize(MediaFormat f)throws Exception{
+        int channels=val(f,MediaFormat.KEY_CHANNEL_COUNT,0),rate=val(f,MediaFormat.KEY_SAMPLE_RATE,0);
+        if((channels!=1&&channels!=2)||rate<8000||rate>48000||val(f,MediaFormat.KEY_PCM_ENCODING,AudioFormat.ENCODING_PCM_16BIT)!=AudioFormat.ENCODING_PCM_16BIT)
+            throw new IllegalArgumentException("PCM 16-bit mono/stereo 8–48 kHz required");
+        return channels*2;
+    }
+    static void decode(File file,Sink sink,Cancel cancel)throws Exception{
+        MediaExtractor extractor=new MediaExtractor();MediaCodec codec=null;
+        long deadline=SystemClock.elapsedRealtime()+125000;
+        try{
+            extractor.setDataSource(file.getAbsolutePath());MediaFormat format=null;
+            for(int i=0;i<extractor.getTrackCount();i++){
+                MediaFormat f=extractor.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);
+                if(mime!=null&&mime.startsWith("audio/")){format=f;extractor.selectTrack(i);break;}
+            }
+            if(format==null)throw new IllegalArgumentException("No audio track");
+            if(format.containsKey(MediaFormat.KEY_DURATION)&&format.getLong(MediaFormat.KEY_DURATION)>120000000L)throw new IllegalArgumentException("Maximum 120 seconds per effect");
+            String mime=format.getString(MediaFormat.KEY_MIME);
+            if("audio/raw".equals(mime)){
+                int frame=frameSize(format);sink.open(format.getInteger(MediaFormat.KEY_SAMPLE_RATE),format.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+                ByteBuffer buf=ByteBuffer.allocate(262144);
+                while(true){
+                    cancel.check();if(SystemClock.elapsedRealtime()>deadline)throw new IllegalStateException("Playback timeout");
+                    buf.clear();int n=extractor.readSampleData(buf,0);if(n<0)break;if(n%frame!=0||n>buf.capacity())throw new IllegalArgumentException("Invalid WAV sample");
+                    if(n>0){byte[] pcm=new byte[n];buf.position(0);buf.get(pcm);sink.write(pcm);}extractor.advance();
+                }return;
+            }
+            format.setInteger(MediaFormat.KEY_PCM_ENCODING,AudioFormat.ENCODING_PCM_16BIT);
+            codec=MediaCodec.createDecoderByType(mime);codec.configure(format,null,null,0);codec.start();
+            MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();boolean fed=false,done=false,opened=false;int frame=0;
+            while(!done){
+                cancel.check();if(SystemClock.elapsedRealtime()>deadline)throw new IllegalStateException("Playback timeout");
+                if(!fed){
+                    int in=codec.dequeueInputBuffer(10000);
+                    if(in>=0){
+                        ByteBuffer b=codec.getInputBuffer(in);if(b==null)throw new IllegalStateException("Decoder input missing");b.clear();int n=extractor.readSampleData(b,0);
+                        if(n<0){codec.queueInputBuffer(in,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM);fed=true;}
+                        else{codec.queueInputBuffer(in,0,n,extractor.getSampleTime(),0);extractor.advance();}
+                    }
+                }
+                int out=codec.dequeueOutputBuffer(info,10000);
+                if(out==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
+                    MediaFormat f=codec.getOutputFormat();if(opened)throw new IllegalArgumentException("Changing PCM format");
+                    frame=frameSize(f);sink.open(f.getInteger(MediaFormat.KEY_SAMPLE_RATE),f.getInteger(MediaFormat.KEY_CHANNEL_COUNT));opened=true;
+                }else if(out>=0){
+                    try{
+                        if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
+                            if(!opened){MediaFormat f=codec.getOutputFormat();frame=frameSize(f);sink.open(f.getInteger(MediaFormat.KEY_SAMPLE_RATE),f.getInteger(MediaFormat.KEY_CHANNEL_COUNT));opened=true;}
+                            if(info.size%frame!=0)throw new IllegalArgumentException("Invalid PCM sample");
+                            ByteBuffer b=codec.getOutputBuffer(out);if(b==null)throw new IllegalStateException("Decoder output missing");b.position(info.offset);b.limit(info.offset+info.size);byte[] pcm=new byte[info.size];b.get(pcm);sink.write(pcm);
+                        }
+                        done=(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0;
+                    }finally{codec.releaseOutputBuffer(out,false);}
+                }
+            }
+            if(!opened)throw new IllegalArgumentException("Empty audio");
+        }finally{if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}codec.release();}extractor.release();}
+    }
+}

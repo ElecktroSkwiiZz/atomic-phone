@@ -146,18 +146,18 @@ public class MainActivity extends Activity {
         LinearLayout design=section(t("APPARENCE","APPEARANCE"));settingRow(design,CallDesign.PALETTE,t("Personnaliser le design","Customize design"),t("Thèmes, couleurs et disposition","Themes, colors and layout"),this::appearance);
         LinearLayout advanced=section(t("FONCTIONS AVANCÉES","ADVANCED FEATURES"));settingRow(advanced,CallDesign.SLIDERS,t("Fonctions avancées","Advanced features"),t("Soundboard, annuaire public et suggestions","Soundboard, public directory and suggestions"),this::advancedSettings);
         LinearLayout rec=section("ATOMIC RECORDER");settingRow(rec,CallDesign.RECORD,t("Mes enregistrements","My recordings"),Recorder.supported(this)?t("Capture privilégiée à tester","Privileged capture untested"):t("Capture des deux voix non autorisée","Two-sided capture not permitted"),this::recordings);
-        Ui.caption(this,root,"ATOMIC Phone 0.5.1-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        Ui.caption(this,root,"ATOMIC Phone 0.6.0-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void advancedSettings(){
         page(4,t("Fonctions avancées","Advanced features"));SharedPreferences prefs=Advanced.prefs(this);LinearLayout group=section(t("MODULES FACULTATIFS","OPTIONAL MODULES"));
         switchRow(group,t("Identification des numéros publics","Public number identification"),t("Annuaire embarqué, sans connexion","Built-in directory, offline"),Advanced.directory(this),v->prefs.edit().putBoolean("directory",v).apply());
         switchRow(group,t("Suggestions T9","T9 suggestions"),t("Recherche de contacts pendant la saisie","Search contacts while dialing"),Advanced.suggestions(this),v->prefs.edit().putBoolean("suggestions",v).apply());
-        switchRow(group,"Soundboard",t("Bouton de sons locaux pendant un appel","Local sound effects during a call"),Advanced.soundboard(this),v->{prefs.edit().putBoolean("soundboard",v).apply();advancedSettings();});
+        switchRow(group,"Soundboard",t("Transmission audio privilégiée pendant un appel","Privileged audio transmission during calls"),Advanced.soundboard(this),v->{prefs.edit().putBoolean("soundboard",v).apply();advancedSettings();});
         if(Advanced.soundboard(this)){
-            settingRow(group,CallDesign.MUSIC,t("Tester les sons","Preview sounds"),t("Lecture locale uniquement","Local playback only"),this::previewSounds);
+            settingRow(group,CallDesign.SHIELD,t("Moteur audio privilégié","Privileged audio engine"),PrivilegedSound.status(),()->PrivilegedSound.setup(this));
             settingRow(group,CallDesign.PLUS,t("Gérer mes sons","Manage my sounds"),t("Importer ou supprimer des fichiers audio","Import or delete audio files"),this::manageSounds);
         }
-        Ui.caption(this,root,t("La soundboard ne modifie pas la sortie audio et ne peut pas injecter directement les sons dans un appel téléphonique.","Soundboard does not change call routing and cannot inject sounds directly into cellular calls."));
+        Ui.caption(this,root,t("Android 13+ : Shizuku (ADB) ou Root/Magisk via Shizuku/Sui. Aucun mode standard en appel. La compatibilité audio dépend du téléphone ; testez avec un interlocuteur consentant.","Android 13+: Shizuku (ADB) or Root/Magisk via Shizuku/Sui. No standard in-call mode. Hardware compatibility varies; test with a consenting recipient."));
         settingRow(group,CallDesign.BACK,t("Retour aux réglages","Back to settings"),"",this::settings);
     }
     void switchRow(LinearLayout parent,String title,String desc,boolean checked,java.util.function.Consumer<Boolean> action){
@@ -186,7 +186,7 @@ public class MainActivity extends Activity {
     void color(LinearLayout l,String key,String title,int value){String hex=String.format(Locale.ROOT,"#%06X",value&0xffffff);settingRow(l,CallDesign.PALETTE,title,hex,()->{EditText e=new EditText(this);e.setSingleLine();e.setText(hex);new AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton("OK",(d,w)->{String s=e.getText().toString().trim();try{if(!s.matches("#[0-9a-fA-F]{6}"))throw new IllegalArgumentException();int v=android.graphics.Color.parseColor(s);int bg=key.equals("bg")?v:Ui.BG;int panel=key.equals("panel")?v:Ui.PANEL;if(Ui.foreground(bg)!=Ui.foreground(panel)){Ui.toast(this,t("Choisissez un fond et des cartes de luminosité similaire (ou un thème).","Choose background and cards of similar brightness (or a theme)."));return;}Ui.appearance(this).edit().putInt(key,v).apply();appearance();}catch(IllegalArgumentException ex){Ui.toast(this,t("Couleur invalide, format #RRGGBB","Invalid color, format #RRGGBB"));}}).setNegativeButton(t("Annuler","Cancel"),null).show();});}
     android.app.Dialog soundPreview;
     boolean importingSound=false;
-    void previewSounds(){if(soundPreview!=null)soundPreview.dismiss();stopPlayback();soundPreview=Advanced.showSounds(this);}
+    void previewSounds(){if(soundPreview!=null)soundPreview.dismiss();stopPlayback();soundPreview=Advanced.showSounds(this,false);}
     void manageSounds(){
         page(4,t("Mes sons","My sounds"));
         Ui.caption(this,root,t("Importez des sons depuis votre appareil. Ils restent privés et sont disponibles pendant les appels. 20 Mo maximum par fichier, 40 fichiers au total.","Import sounds from your device. They stay private and are available during calls. Max 20 MB per file, 40 files total."));
@@ -196,7 +196,7 @@ public class MainActivity extends Activity {
             try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"),91);}
             catch(ActivityNotFoundException e){Ui.toast(this,t("Sélecteur de fichiers indisponible","File picker unavailable"));}
         });
-        settingRow(c,CallDesign.MUSIC,t("Écouter les sons","Preview sounds"),"",this::previewSounds);
+        settingRow(c,CallDesign.MUSIC,t("Préécouter hors appel","Preview outside calls"),t("Vérifier le fichier, sans transmission","Check the file, no transmission"),this::previewSounds);
         java.io.File[] files=Advanced.sounds(this);
         if(files.length==0)Ui.caption(this,c,t("Aucun son personnalisé","No custom sounds"));
         for(java.io.File f:files){
