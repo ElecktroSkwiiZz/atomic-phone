@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.4.1-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
+**0.5.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI (no third-party runtime dependencies).
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -22,3 +22,9 @@ When Android denies the default phone or screening role for a sideloaded test AP
 Keep the original dialer available and only change the default on a non-critical test device. Check dialer and screening roles independently; notifications and full-screen permission on Android 14+; incoming locked/unlocked, outgoing, reject/hang up, simultaneous calls, mute, speaker, DTMF multiple consecutive digits, Bluetooth, wired headsets, live route changes, direct route cycling, route confirmation timeout, direct SIM changes before calling, emergency routing (do not call emergency numbers merely to test), SIM/eSIM selection, unknown caller and blocked prefixes. Restore original default after testing. Test recorder consent/compatibility separately once implemented.
 
 [JB Atomic Industries](https://jbatomic.com/)
+
+## 0.5.0 alpha
+- Compact settings and Shield sections, separate allow/block lists, theme swatches and advanced feature toggles.
+- Local French public-number directory: exact matches in dialer, recents, calls and notifications. Labels are informational, not verified caller identities. No Internet or contacts upload. Sources: https://lannuaire.service-public.gouv.fr/centres-contact ; https://www.service-public.gouv.fr/particuliers/vosdroits/F33954 ; https://www.ameli.fr/ ; https://www.caf.fr/ ; https://www.francetravail.fr/ ; https://www.lassuranceretraite.fr/ ; https://immatriculation.ants.gouv.fr/aide-et-contact ; https://www.impots.gouv.fr/ . Checked November 30, 2026. Directory is curated, not exhaustive.
+- Separate incoming, ongoing and missed-call notification channels, permission prompt and notification diagnostics. Android and user settings still govern delivery; Telecom retains ringtone responsibility. Test locked screen and background calls before relying on this build.
+- Optional soundboard with four local generated tones, disabled by default; no injection into the cellular uplink, no routing changes. Playback during calls is device-dependent.
