@@ -1,2 +1,19 @@
-# atomic-phone
-Advanced Android dialer with spam protection, multi-SIM, eSIM and call recording. By JB Atomic Industries.
+# ATOMIC Phone
+Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
+
+**0.1.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No recording, network backend, or automatic updates yet.
+
+- Android 10+; Java 17 / native Android UI (no third-party runtime dependencies).
+- Dial pad, system call-account selection (physical SIM/eSIM when exposed by Telecom), basic incoming/outgoing in-call controls, contacts and call history.
+- ATOMIC Shield: opt-in screening role, explicit block list and opt-in French automated-number-prefix filtering. Prefixes are not proof of fraud; default is allow. Private/unknown callers are allowed by default.
+- ATOMIC Recorder: explanatory placeholder only. No audio captured; Android restricts cellular call capture. Future recording requires verified capabilities, informed consent, persistent on-screen indicator and protected local storage.
+- No INTERNET permission, ads, analytics, upload or cloud costs. No root needed for current features.
+- App icon: original orbital handset, see assets/logo.svg.
+
+## Build
+JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug :app:lintDebug`. Run the pure Java rule tests with `bash scripts/test-shield.sh`. The manual GitHub Actions workflow uses a standard Linux runner and produces a debug APK artifact for 3 days. No automated paid services or deployment.
+
+## Test checklist
+Keep the original dialer available and only change the default on a non-critical test device. Check dialer and screening roles independently; notifications and full-screen permission on Android 14+; incoming locked/unlocked, outgoing, reject/hang up, simultaneous calls, mute, speaker, DTMF, Bluetooth, emergency routing (do not call emergency numbers merely to test), SIM/eSIM selection, unknown caller and blocked prefixes. Restore original default after testing. Test recorder consent/compatibility separately once implemented.
+
+[JB Atomic Industries](https://jbatomic.com/)
