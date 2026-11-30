@@ -1,32 +1,45 @@
 package com.jbatomic.phone;
 import android.app.Activity;
-import android.graphics.Color;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.view.View;
-import android.view.WindowInsets;
+import android.graphics.drawable.RippleDrawable;
+import android.view.*;
 import android.widget.*;
 final class Ui {
-    static final int BG=0xff101b2d, PANEL=0xff20334b, BLUE=0xff38bdf8, TEXT=0xfff5faff;
+    static final int BG=0xff0c1422,PANEL=0xff17263a,BLUE=0xff38bdf8,TEXT=0xfff5faff,MUTED=0xffa6b8cf,GREEN=0xff22c88b,RED=0xffea5262;
     static boolean fr(){return java.util.Locale.getDefault().getLanguage().equals("fr");}
-    static String t(String fr,String en){return fr()?fr:en;}
+    static String t(String f,String e){return fr()?f:e;}
     static int dp(Activity a,int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
-    static LinearLayout root(Activity a){
-        LinearLayout root=new LinearLayout(a); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
-        int p=dp(a,16); root.setPadding(p,p,p,p);
-        root.setOnApplyWindowInsetsListener((v,i)->{
-            if(android.os.Build.VERSION.SDK_INT>=30){
-                android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-                v.setPadding(p+b.left,p+b.top,p+b.right,p+b.bottom);
-            }else{
-                v.setPadding(p+i.getSystemWindowInsetLeft(),p+i.getSystemWindowInsetTop(),p+i.getSystemWindowInsetRight(),p+i.getSystemWindowInsetBottom());
-            }
+    static LinearLayout column(Activity a){LinearLayout l=new LinearLayout(a);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    static LinearLayout row(Activity a){LinearLayout l=new LinearLayout(a);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    static GradientDrawable shape(Activity a,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(a,radius));return d;}
+    static void surface(Activity a,View v,int color,int radius){v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffffff),shape(a,color,radius),null));}
+    static LinearLayout frame(Activity a){
+        LinearLayout l=column(a);l.setBackgroundColor(BG);
+        l.setOnApplyWindowInsetsListener((v,i)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(b.left,b.top,b.right,b.bottom);}
+            else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
             return i;
         });
-        ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.addView(root);a.setContentView(scroll);root.requestApplyInsets();return root;
+        a.setContentView(l);l.requestApplyInsets();return l;
     }
-    static TextView label(Activity a,LinearLayout p,String s,int size){TextView v=new TextView(a);v.setText(s);v.setTextSize(size);v.setTextColor(TEXT);v.setPadding(0,dp(a,8),0,dp(a,8));p.addView(v);return v;}
-    static Button button(Activity a,LinearLayout p,String s,Runnable f){Button b=new Button(a);b.setText(s);b.setAllCaps(false);b.setTextColor(TEXT);GradientDrawable d=new GradientDrawable();d.setColor(PANEL);d.setCornerRadius(dp(a,14));b.setBackground(d);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(a,49));lp.setMargins(dp(a,3),dp(a,4),dp(a,3),dp(a,4));p.addView(b,lp);b.setOnClickListener(v->f.run());return b;}
-    static void title(Activity a,LinearLayout p,String s){TextView v=label(a,p,s,27);v.setTypeface(null,Typeface.BOLD);v.setTextColor(BLUE);}
+    static LinearLayout content(Activity a,LinearLayout frame){
+        ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);
+        frame.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout l=column(a);int p=dp(a,16);l.setPadding(p,dp(a,8),p,p);scroll.addView(l,new ScrollView.LayoutParams(-1,-2));return l;
+    }
+    static LinearLayout root(Activity a){return content(a,frame(a));}
+    static TextView text(Activity a,String s,int size,int color,boolean bold){TextView v=new TextView(a);v.setText(s);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(null,Typeface.BOLD);return v;}
+    static TextView label(Activity a,LinearLayout p,String s,int size){TextView v=text(a,s,size,TEXT,false);v.setPadding(0,dp(a,5),0,dp(a,5));p.addView(v);return v;}
+    static void caption(Activity a,LinearLayout p,String s){TextView v=label(a,p,s,13);v.setTextColor(MUTED);}
+    static void title(Activity a,LinearLayout p,String s){TextView v=text(a,s,25,TEXT,true);v.setPadding(0,dp(a,6),0,dp(a,10));p.addView(v);}
+    static void center(TextView v){v.setGravity(Gravity.CENTER);}
+    static void gap(Activity a,LinearLayout p,int h){View v=new View(a);p.addView(v,new LinearLayout.LayoutParams(1,dp(a,h)));}
+    static LinearLayout card(Activity a,LinearLayout p){LinearLayout l=column(a);l.setBackground(shape(a,PANEL,20));int d=dp(a,14);l.setPadding(d,d,d,d);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(a,10);p.addView(l,lp);return l;}
+    static Button button(Activity a,LinearLayout p,String s,Runnable f){return action(a,p,s,PANEL,TEXT,f);}
+    static Button action(Activity a,LinearLayout p,String s,int bg,int fg,Runnable f){Button b=new Button(a);b.setText(s);b.setTextSize(14);b.setAllCaps(false);b.setTextColor(fg);b.setMinHeight(dp(a,48));b.setMinimumHeight(dp(a,48));b.setPadding(dp(a,8),dp(a,7),dp(a,8),dp(a,7));b.setStateListAnimator(null);surface(a,b,bg,18);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(a,3),dp(a,4),dp(a,3),dp(a,4));p.addView(b,lp);b.setOnClickListener(v->f.run());return b;}
+    static void weight(Button b){LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)b.getLayoutParams();lp.width=0;lp.weight=1;b.setLayoutParams(lp);}
+    static LinearLayout key(Activity a,LinearLayout p,String digit,String letters,Runnable f){LinearLayout box=column(a);box.setGravity(Gravity.CENTER);surface(a,box,PANEL,28);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(a,56),1);lp.setMargins(dp(a,5),dp(a,4),dp(a,5),dp(a,4));p.addView(box,lp);TextView n=text(a,digit,26,TEXT,true);center(n);box.addView(n);TextView small=text(a,letters.isEmpty()?" ":letters,10,MUTED,false);center(small);box.addView(small);box.setContentDescription(digit);box.setFocusable(true);box.setOnClickListener(v->f.run());return box;}
     static void toast(Activity a,String s){Toast.makeText(a,s,Toast.LENGTH_LONG).show();}
 }
