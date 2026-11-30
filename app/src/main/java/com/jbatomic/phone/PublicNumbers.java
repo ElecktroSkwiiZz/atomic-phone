@@ -7,9 +7,9 @@ final class PublicNumbers {
         add("Assurance Maladie (CPAM)","3646","+333646","0184903646");
         add("CAF","3230","+333230");
         add("France Travail","3949","+333949","0972723949");
-        add("France Travail Pro","3995","+333995","0972723995");
-        add("Assurance retraite","3960");
-        add("Allô Service Public","3939");
+        add("France Travail Pro","3995","+333995","0972723995","0177863995");
+        add("Assurance retraite","3960","0971103960");
+        add("Allô Service Public","3939","0173603939");
         add("France Titres (ANTS)","3400");
         add("Mon espace santé","3422");
         add("Compte professionnel de prévention","3682");
@@ -19,8 +19,8 @@ final class PublicNumbers {
         add("SAMU social","115");add("Enfance en danger","119");
         add("Secours — numéro de rappel","0800112112");
         add("Prévention du suicide","3114");add("Aide aux victimes","116006");
-        add("Enfants disparus","116000");add("Harcèlement — 3018","3018");
-        add("Tabac info service","3989");
+        add("Enfants disparus","116000");add("Médecins de garde","116117");add("Harcèlement — 3018","3018");
+        add("Tabac info service","3989");add("ARIPA (pensions alimentaires)","3238");
     }
     private static void add(String name,String... numbers){for(String n:numbers)NAMES.put(n,name);}
     static String key(String raw){
