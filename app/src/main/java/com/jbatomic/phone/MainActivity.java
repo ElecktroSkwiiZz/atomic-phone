@@ -169,7 +169,8 @@ public class MainActivity extends Activity {
             if(accounts.size()<2){place(n,accounts.isEmpty()?null:accounts.get(0));return;}
             CallDesign.Choice[] options=new CallDesign.Choice[accounts.size()+1];
             options[0]=new CallDesign.Choice(CallDesign.DEFAULT_LINE,t("Ligne par défaut du système","System default line"),t("Utiliser le choix configuré dans Android","Use the choice configured in Android"));
-            PhoneAccountHandle preferred=telecom().getDefaultOutgoingPhoneAccount("tel");
+            PhoneAccountHandle preferred=null;
+            try{preferred=telecom().getDefaultOutgoingPhoneAccount("tel");}catch(SecurityException ignored){}catch(RuntimeException ignored){}
             int selected=0;
             for(int i=0;i<accounts.size();i++){
                 PhoneAccountHandle handle=accounts.get(i);PhoneAccount account=telecom().getPhoneAccount(handle);
