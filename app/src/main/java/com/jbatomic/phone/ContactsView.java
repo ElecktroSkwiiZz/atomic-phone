@@ -20,7 +20,7 @@ final class ContactsView {
     static final class Source{
         final String name,type;
         Source(String n,String t){name=n==null?"":n;type=t==null?"":t;}
-        String key(){return type+"\u0001"+name;}
+        String key(){return android.util.Base64.encodeToString(type.getBytes(java.nio.charset.StandardCharsets.UTF_8),android.util.Base64.NO_WRAP)+":"+android.util.Base64.encodeToString(name.getBytes(java.nio.charset.StandardCharsets.UTF_8),android.util.Base64.NO_WRAP);}
     }
     static final class PhoneRow{
         final long id;final String name,number,key,label,lookup;final boolean starred,primary;
@@ -92,7 +92,7 @@ final class ContactsView {
         LinkedHashMap<Long,Person> people=new LinkedHashMap<>();
         for(PhoneRow r:rows)if(selected.isEmpty()||selected.equals(r.key)){Person p=people.get(r.id);if(p==null)people.put(r.id,new Person(r));else p.add(r);}
         LinkedHashMap<String,Person> unique=new LinkedHashMap<>();
-        for(Person p:people.values()){String key=ContactBook.identity(p.name,p.numbers());Person existing=unique.get(key);if(existing==null)unique.put(key,p);else for(PhoneRow r:p.phones.values())existing.add(r);}
+        for(Person p:people.values()){String key=ContactBook.identity(p.name,p.numbers());Person existing=unique.get(key);if(existing==null)unique.put(key,p);else{for(PhoneRow r:p.phones.values())existing.add(r);existing.sources.addAll(p.sources);existing.starred|=p.starred;}}
         ArrayList<Person> visible=new ArrayList<>();String query=search.getText().toString();
         for(Person p:unique.values())if((!a.favoriteOnly||favorite(p))&&ContactBook.matches(p.name,p.numbers(),query))visible.add(p);
         Collator collator=Collator.getInstance();collator.setStrength(Collator.PRIMARY);visible.sort((x,y)->collator.compare(x.name,y.name));
