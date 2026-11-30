@@ -15,6 +15,7 @@ import java.util.*;
 public class MainActivity extends Activity {
     EditText number; LinearLayout root,suggestions; HorizontalScrollView suggestionScroll; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false,roleDenied=false; String requestedRole;
     RecentCallsView recentsView;
+    ContactsView contactsView;
     final AppUpdates updates=new AppUpdates(this);
     PhoneAccountHandle selectedLine; boolean explicitLine=false; Button lineButton;
     String t(String f,String e){return Ui.t(f,e);}
@@ -35,8 +36,8 @@ public class MainActivity extends Activity {
         LinearLayout header=Ui.row(this);header.setPadding(Ui.dp(this,16),Ui.dp(this,4),Ui.dp(this,16),Ui.dp(this,4));frame.addView(header);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_atomic_phone);header.addView(logo,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));
         TextView heading=Ui.text(this,title,20,Ui.TEXT,true);heading.setPadding(Ui.dp(this,10),0,0,0);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        recentsView=null;
-        if(selected==1){root=Ui.column(this);int p=Ui.dp(this,12);root.setPadding(p,Ui.dp(this,6),p,0);frame.addView(root,new LinearLayout.LayoutParams(-1,0,1));}
+        recentsView=null;contactsView=null;
+        if(selected==1||selected==2){root=Ui.column(this);int p=Ui.dp(this,12);root.setPadding(p,Ui.dp(this,6),p,0);frame.addView(root,new LinearLayout.LayoutParams(-1,0,1));}
         else root=Ui.content(this,frame);
         LinearLayout nav=Ui.row(this);nav.setBackgroundColor(Ui.PANEL);nav.setPadding(Ui.dp(this,3),Ui.dp(this,5),Ui.dp(this,3),Ui.dp(this,5));frame.addView(nav);
         String[] names={t("Clavier","Dial"),t("Récents","Recents"),t("Contacts","Contacts"),"Shield",t("Réglages","Settings")};
@@ -240,7 +241,7 @@ public class MainActivity extends Activity {
     void recordings(){page(4,"ATOMIC Recorder");stopPlayback();Ui.caption(this,root,t("Fichiers audio privés, conservés uniquement sur cet appareil.","Private audio files stored only on this device."));java.io.File[] files=Recorder.directory(this).listFiles((dir,n)->n.endsWith(".m4a"));if(files==null||files.length==0)Ui.label(this,root,t("Aucun enregistrement","No recordings"),16);else{Arrays.sort(files,Comparator.comparingLong(java.io.File::lastModified).reversed());for(java.io.File file:files){LinearLayout item=Ui.card(this,root);Ui.label(this,item,java.text.DateFormat.getDateTimeInstance().format(new Date(file.lastModified())),16);LinearLayout actions=Ui.row(this);item.addView(actions);Ui.weight(Ui.button(this,actions,t("Lire","Play"),()->{stopPlayback();try{player=new android.media.MediaPlayer();player.setDataSource(file.getAbsolutePath());player.setOnCompletionListener(mp->stopPlayback());player.prepare();player.start();}catch(Exception e){stopPlayback();Ui.toast(this,t("Lecture impossible","Playback failed"));}}));Ui.weight(Ui.button(this,actions,t("Supprimer","Delete"),()->new AlertDialog.Builder(this).setMessage(t("Supprimer cet enregistrement ?","Delete this recording?")).setPositiveButton("OK",(d,w)->{stopPlayback();if(!file.delete())Ui.toast(this,t("Suppression impossible","Deletion failed"));recordings();}).setNegativeButton(t("Annuler","Cancel"),null).show()));}}
         Ui.button(this,root,t("Arrêter la lecture","Stop playback"),this::stopPlayback);Ui.button(this,root,t("Retour","Back"),this::settings);
     }
-    @Override protected void onResume(){super.onResume();updates.resume();if(tab==0&&!setupMode)refreshLineButton();if(tab==1&&!setupMode&&recentsView!=null)recentsView.refresh();
+    @Override protected void onResume(){super.onResume();updates.resume();if(tab==0&&!setupMode)refreshLineButton();if(tab==1&&!setupMode&&recentsView!=null)recentsView.refresh();if(tab==2&&!setupMode&&contactsView!=null)contactsView.refresh();
         if(!setupMode&&role(RoleManager.ROLE_DIALER)&&Build.VERSION.SDK_INT>=33&&!allowed(Manifest.permission.POST_NOTIFICATIONS)&&!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("notificationUpgradeAsked",false)){
             getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("notificationUpgradeAsked",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},81);
@@ -344,38 +345,60 @@ public class MainActivity extends Activity {
     }
     void showRecords(boolean history){
         if(history){showRecentCalls();return;}
-        page(history?1:2,history?t("Récents","Recents"):t("Contacts","Contacts"));
-        String perm=history?Manifest.permission.READ_CALL_LOG:Manifest.permission.READ_CONTACTS;
-        if(history&&!role(RoleManager.ROLE_DIALER)){Ui.caption(this,root,t("L’historique nécessite le rôle Téléphone par défaut.","Recents require the default phone role."));Ui.button(this,root,t("Configurer","Set up"),this::beginSetup);return;}
-        if((history && checkSelfPermission(Manifest.permission.READ_CALL_LOG)!=PackageManager.PERMISSION_GRANTED)
-            || (!history && checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)){
-            Ui.caption(this,root,t("Autorisez l’accès pour afficher cette liste.","Grant access to display this list."));Ui.button(this,root,t("Autoriser","Allow"),()->requestPermissions(new String[]{perm},14));return;
-        }
-        if(history){LinearLayout filters=Ui.row(this);root.addView(filters);String[] types={t("Tous","All"),t("Manqués","Missed"),t("Entrants","Incoming"),t("Sortants","Outgoing")};for(int i=0;i<types.length;i++){final int index=i;Ui.weight(Ui.action(this,filters,types[i],i==historyFilter?Ui.BLUE:Ui.PANEL,Ui.foreground(i==historyFilter?Ui.BLUE:Ui.PANEL),()->{historyFilter=index;showRecords(true);}));}}else{Ui.button(this,root,favoriteOnly?t("★ Favoris uniquement","★ Favorites only"):t("Tous les contacts • Favoris","All contacts • Favorites"),()->{favoriteOnly=!favoriteOnly;showRecords(false);});}
-        EditText search=new EditText(this);search.setSingleLine();search.setTextColor(Ui.TEXT);search.setHintTextColor(Ui.MUTED);search.setHint(t("Rechercher un nom ou numéro","Search name or number"));root.addView(search);LinearLayout entries=Ui.column(this);root.addView(entries);
-        Uri uri=history?CallLog.Calls.CONTENT_URI:ContactsContract.CommonDataKinds.Phone.CONTENT_URI;
-        String name=history?CallLog.Calls.CACHED_NAME:ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME;
-        String num=history?CallLog.Calls.NUMBER:ContactsContract.CommonDataKinds.Phone.NUMBER;
-        String where=null;String[] args=null;if(history&&historyFilter>0){where=CallLog.Calls.TYPE+"=?";args=new String[]{String.valueOf(new int[]{0,CallLog.Calls.MISSED_TYPE,CallLog.Calls.INCOMING_TYPE,CallLog.Calls.OUTGOING_TYPE}[historyFilter])};}
-        try(Cursor c=getContentResolver().query(uri,history?new String[]{name,num,CallLog.Calls.TYPE,CallLog.Calls.DATE}:new String[]{name,num},where,args,history?CallLog.Calls.DATE+" DESC":name+" ASC")){
-            int count=0;while(c!=null&&c.moveToNext()&&count<500){String label=c.getString(0),n=c.getString(1);if(n==null)continue;String norm=ShieldRules.normalize(n);boolean fav=getSharedPreferences("favorites",MODE_PRIVATE).getStringSet("numbers",Collections.emptySet()).contains(norm);if(!history&&favoriteOnly&&!fav)continue;count++;LinearLayout item=Ui.card(this,entries);String known=Advanced.lookup(this,n);String display=known!=null?known:label==null||label.isEmpty()?n:label;Ui.label(this,item,(fav?"★  ":"")+display,17);if(!display.equals(n))Ui.caption(this,item,n);if(history){int type=c.getInt(2);String direction=type==CallLog.Calls.MISSED_TYPE?t("Manqué","Missed"):type==CallLog.Calls.INCOMING_TYPE?t("Entrant","Incoming"):type==CallLog.Calls.OUTGOING_TYPE?t("Sortant","Outgoing"):type==CallLog.Calls.BLOCKED_TYPE?t("Bloqué","Blocked"):t("Autre","Other");Ui.caption(this,item,direction+" • "+java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(new Date(c.getLong(3))));}item.setTag((display+" "+n).toLowerCase(Locale.ROOT));Ui.surface(this,item,Ui.PANEL,20);item.setFocusable(true);item.setOnClickListener(v->{draft=n;home();});item.setOnLongClickListener(v->{numberActions(n,history);return true;});}if(entries.getChildCount()==0)Ui.caption(this,entries,t("Aucun résultat","No entries"));search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int co,int a){}public void afterTextChanged(android.text.Editable e){}public void onTextChanged(CharSequence s,int st,int before,int count){String q=s.toString().toLowerCase(Locale.ROOT);for(int i=0;i<entries.getChildCount();i++){android.view.View v=entries.getChildAt(i);v.setVisibility(v.getTag()==null||v.getTag().toString().contains(q)?android.view.View.VISIBLE:android.view.View.GONE);}}});
-        }catch(SecurityException e){Ui.label(this,root,t("Autorisation refusée","Permission denied"),16);}
-        catch(RuntimeException e){Ui.label(this,root,t("Accès indisponible","Access unavailable"),16);}
+        page(2,t("Contacts","Contacts"));
+        if(!allowed(Manifest.permission.READ_CONTACTS)){Ui.caption(this,root,t("Autorisez l’accès aux contacts.","Allow contact access."));Ui.button(this,root,t("Autoriser","Allow"),()->requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},14));return;}
+        contactsView=new ContactsView(this,root);
+        contactsView.refresh();
     }
     void shield(){
         page(3,"ATOMIC Shield");SharedPreferences p=getSharedPreferences("shield",MODE_PRIVATE);
-        boolean granted=role(RoleManager.ROLE_CALL_SCREENING),enabled=p.getBoolean("enabled",false);
+        boolean granted=role(RoleManager.ROLE_CALL_SCREENING),enabled=p.getBoolean("enabled",false),active=granted&&enabled;
         LinearLayout state=section(t("ÉTAT DE LA PROTECTION","PROTECTION STATUS"));
         LinearLayout top=Ui.row(this);state.addView(top);int fg=Ui.foreground(Ui.PANEL);
-        top.addView(CallDesign.icon(this,CallDesign.DEFAULT_LINE,granted&&enabled?Ui.GREEN:fg),new LinearLayout.LayoutParams(Ui.dp(this,32),Ui.dp(this,32)));
-        LinearLayout details=Ui.column(this);details.setPadding(Ui.dp(this,10),0,0,0);top.addView(details,new LinearLayout.LayoutParams(0,-2,1));details.addView(Ui.text(this,granted&&enabled?t("Protection active","Protection active"):t("Protection inactive","Protection inactive"),19,fg,true));details.addView(Ui.text(this,t("Appels bloqués : ","Blocked calls: ")+p.getInt("count",0),13,fg,false));
-        LinearLayout protection=section(t("PROTECTION LOCALE","LOCAL PROTECTION"));
-        settingRow(protection,CallDesign.DEFAULT_LINE,t("Rôle de filtrage Android","Android screening role"),active(granted),()->requestRole(RoleManager.ROLE_CALL_SCREENING));
-        switchRow(protection,t("Filtrage local","Local screening"),t("Appliquer les listes et les règles locales","Apply local lists and rules"),enabled,on->{p.edit().putBoolean("enabled",on).apply();shield();});
-        switchRow(protection,t("Préfixes automatisés français","French automated prefixes"),t("Peut aussi bloquer des appels légitimes","May also block legitimate calls"),p.getBoolean("prefixes",false),on->p.edit().putBoolean("prefixes",on).apply());
-        ruleSection(p,"blocked","trusted",t("LISTE NOIRE","BLOCK LIST"),t("Numéros à bloquer","Numbers to block"));
-        ruleSection(p,"trusted","blocked",t("LISTE BLANCHE","TRUSTED LIST"),t("Exceptions prioritaires","Priority exceptions"));
-        Ui.caption(this,root,t("Aucun numéro ni contact envoyé vers un serveur.","No numbers or contacts sent to a server."));
+        top.addView(CallDesign.icon(this,CallDesign.SHIELD,active?Ui.GREEN:fg),new LinearLayout.LayoutParams(Ui.dp(this,44),Ui.dp(this,44)));
+        LinearLayout details=Ui.column(this);details.setPadding(Ui.dp(this,12),0,0,0);top.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+        details.addView(Ui.text(this,active?t("Protection active","Protection active"):t("Protection inactive","Protection inactive"),20,fg,true));
+        details.addView(Ui.text(this,t("Filtrage local • sans serveur","Local screening • no server"),12,fg,false));
+        Ui.gap(this,state,10);LinearLayout stats=Ui.row(this);state.addView(stats);
+        shieldStat(stats,p.getInt("count",0),t("Bloqués","Blocked"));shieldStat(stats,p.getInt("silenced_count",0),t("Silencieux","Silenced"));
+        switchRow(state,t("Activer la protection","Enable protection"),granted?t("Appliquer les règles choisies","Apply selected rules"):t("Rôle Android nécessaire","Android role required"),enabled,on->{p.edit().putBoolean("enabled",on).apply();if(on&&!granted)requestRole(RoleManager.ROLE_CALL_SCREENING);shield();});
+        if(!granted)settingRow(state,CallDesign.SHIELD,t("Autoriser le filtrage Android","Authorize Android screening"),t("Configuration requise","Setup required"),()->requestRole(RoleManager.ROLE_CALL_SCREENING));
+        LinearLayout protection=section(t("RÈGLES AUTOMATIQUES","AUTOMATIC RULES"));
+        switchRow(protection,t("Préfixes automatisés français","French automated prefixes"),t("Plages ARCEP • appels légitimes possibles","ARCEP ranges • legitimate calls possible"),p.getBoolean("prefixes",false),on->{p.edit().putBoolean("prefixes",on).apply();});
+        boolean silence=p.getBoolean("auto_silence",true);
+        settingRow(protection,CallDesign.SLIDERS,t("Action sur les préfixes suspects","Action for suspect prefixes"),silence?t("Mettre en silencieux","Silence"):t("Refuser l’appel","Reject call"),()->new AlertDialog.Builder(this).setTitle(t("Action automatique","Automatic action")).setSingleChoiceItems(new String[]{t("Silencieux (recommandé)","Silence (recommended)"),t("Refuser","Reject")},silence?0:1,(d,w)->{p.edit().putBoolean("auto_silence",w==0).apply();d.dismiss();shield();}).setNegativeButton(t("Annuler","Cancel"),null).show());
+        switchRow(protection,t("Numéros absents des contacts","Numbers outside contacts"),t("Silencieux uniquement • attention aux appels attendus","Silence only • expected callers may be affected"),p.getBoolean("unknown_silence",false),on->{if(on&&!allowed(Manifest.permission.READ_CONTACTS)){requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},14);shield();return;}p.edit().putBoolean("unknown_silence",on).apply();});
+        settingRow(protection,CallDesign.PLUS,t("Préfixes personnalisés","Custom prefixes"),p.getStringSet("custom_prefixes",Collections.emptySet()).size()+" "+t("règles","rules"),()->prefixSettings(p));
+        LinearLayout safe=section(t("EXCEPTIONS ET SÉCURITÉ","EXCEPTIONS AND SAFETY"));
+        Ui.caption(this,safe,t("Liste blanche, services publics répertoriés et numéros courts protégés. Les contacts connus sont exemptés des règles automatiques ; la liste noire explicite reste prioritaire hors exceptions protégées.","Allow list, listed public services and short numbers are protected. Known contacts bypass automatic rules; explicit block list takes priority except protected exceptions."));
+        if(!allowed(Manifest.permission.READ_CONTACTS))settingRow(safe,CallDesign.PERSON,t("Autoriser les contacts","Allow contacts"),t("Nécessaire pour les règles automatiques sûres","Required for safe automatic rules"),()->requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},14));
+        ruleSection(p,"blocked","trusted",t("LISTE NOIRE","BLOCK LIST"),t("Numéros refusés explicitement","Explicitly rejected numbers"));
+        ruleSection(p,"trusted","blocked",t("LISTE BLANCHE","ALLOW LIST"),t("Exceptions prioritaires","Priority exceptions"));
+        LinearLayout audit=section(t("DERNIÈRE ACTIVITÉ","LAST ACTIVITY"));
+        String reason=p.getString("last_reason","");
+        Ui.caption(this,audit,reason.isEmpty()?t("Aucune intervention enregistrée","No intervention recorded"):shieldReason(reason)+" • "+java.text.DateFormat.getDateTimeInstance().format(new Date(p.getLong("last_time",0))));
+        settingRow(audit,CallDesign.INFO,t("Voir les appels bloqués / refusés","View blocked / rejected calls"),"",()->{historyFilter=4;showRecords(true);});
+        Ui.caption(this,root,t("Android ne transmet pas les appels masqués à ce service. Aucun numéro ni contact envoyé vers un serveur.","Android does not deliver withheld calls to this service. No numbers or contacts sent to a server."));
+    }
+    void shieldStat(LinearLayout row,int count,String label){
+        LinearLayout box=Ui.column(this);box.setGravity(android.view.Gravity.CENTER);box.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,6));row.addView(box,new LinearLayout.LayoutParams(0,-2,1));
+        TextView value=Ui.text(this,String.valueOf(count),25,Ui.foreground(Ui.PANEL),true);Ui.center(value);box.addView(value);TextView text=Ui.text(this,label,12,Ui.foreground(Ui.PANEL),false);Ui.center(text);box.addView(text);
+    }
+    String shieldReason(String reason){switch(reason){case "blacklist":return t("Liste noire","Block list");case "prefix":return t("Préfixe suspect","Suspect prefix");case "unknown":return t("Numéro hors contacts","Outside contacts");default:return reason;}}
+    void prefixSettings(SharedPreferences p){
+        page(3,t("Préfixes personnalisés","Custom prefixes"));Ui.caption(this,root,t("Les préfixes s’appliquent aux numéros normalisés. Exemple : 012345. Les règles larges peuvent affecter des appels légitimes.","Prefixes match normalized numbers. Example: 012345. Broad rules may affect legitimate calls."));
+        Ui.button(this,root,t("Ajouter un préfixe","Add prefix"),()->{
+            EditText input=new EditText(this);input.setSingleLine();input.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+            new AlertDialog.Builder(this).setTitle(t("Nouveau préfixe","New prefix")).setView(input).setPositiveButton(t("Ajouter","Add"),(d,w)->{
+                String prefix=ShieldRules.normalize(input.getText().toString());
+                if(!ShieldRules.validPrefix(prefix)){Ui.toast(this,t("Préfixe invalide : 4 à 10 chiffres","Invalid prefix: 4 to 10 digits"));return;}
+                Set<String> set=new TreeSet<>(p.getStringSet("custom_prefixes",Collections.emptySet()));if(set.size()>=100){Ui.toast(this,t("Limite de 100 règles","100-rule limit"));return;}
+                set.add(prefix);p.edit().putStringSet("custom_prefixes",set).apply();prefixSettings(p);
+            }).setNegativeButton(t("Annuler","Cancel"),null).show();
+        });
+        LinearLayout group=section(t("RÈGLES","RULES"));
+        for(String prefix:new TreeSet<>(p.getStringSet("custom_prefixes",Collections.emptySet())))settingRow(group,CallDesign.TRASH,prefix,t("Supprimer cette règle","Delete this rule"),()->new AlertDialog.Builder(this).setMessage(t("Supprimer ce préfixe ?","Remove this prefix?")).setPositiveButton("OK",(d,w)->{Set<String> set=new HashSet<>(p.getStringSet("custom_prefixes",Collections.emptySet()));set.remove(prefix);p.edit().putStringSet("custom_prefixes",set).apply();prefixSettings(p);}).setNegativeButton(t("Annuler","Cancel"),null).show());
+        Ui.button(this,root,t("Retour à Shield","Back to Shield"),this::shield);
     }
     void ruleSection(SharedPreferences p,String key,String other,String title,String subtitle){
         LinearLayout group=section(title);group.addView(Ui.text(this,subtitle,12,Ui.foreground(Ui.PANEL),false));
@@ -388,6 +411,7 @@ public class MainActivity extends Activity {
     }
     boolean setNumberRule(String raw,String target,String other){
         String n=ShieldRules.normalize(raw);if(n.length()<7){Ui.toast(this,t("Numéro invalide","Invalid number"));return false;}
+        if("blocked".equals(target)&&PublicNumbers.lookup(raw)!=null){Ui.toast(this,t("Numéro public protégé","Protected public number"));return false;}
         SharedPreferences p=getSharedPreferences("shield",MODE_PRIVATE);Set<String> a=new HashSet<>(p.getStringSet(target,Collections.emptySet())),b=new HashSet<>(p.getStringSet(other,Collections.emptySet()));a.add(n);b.remove(n);p.edit().putStringSet(target,a).putStringSet(other,b).apply();return true;
     }
     void numberActions(String raw,boolean history){

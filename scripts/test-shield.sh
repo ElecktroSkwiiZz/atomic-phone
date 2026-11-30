@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-javac -d "$out" app/src/main/java/com/jbatomic/phone/ShieldRules.java tests/ShieldRulesTest.java app/src/main/java/com/jbatomic/phone/DialSearch.java tests/DialSearchTest.java app/src/main/java/com/jbatomic/phone/AudioCycle.java tests/AudioCycleTest.java app/src/main/java/com/jbatomic/phone/PublicNumbers.java tests/PublicNumbersTest.java app/src/main/java/com/jbatomic/phone/SoundWave.java tests/SoundWaveTest.java app/src/main/java/com/jbatomic/phone/PcmTelephone.java tests/PcmTelephoneTest.java app/src/main/java/com/jbatomic/phone/RecentCalls.java tests/RecentCallsTest.java
+javac -d "$out" app/src/main/java/com/jbatomic/phone/ShieldRules.java tests/ShieldRulesTest.java app/src/main/java/com/jbatomic/phone/DialSearch.java tests/DialSearchTest.java app/src/main/java/com/jbatomic/phone/AudioCycle.java tests/AudioCycleTest.java app/src/main/java/com/jbatomic/phone/PublicNumbers.java tests/PublicNumbersTest.java app/src/main/java/com/jbatomic/phone/SoundWave.java tests/SoundWaveTest.java app/src/main/java/com/jbatomic/phone/PcmTelephone.java tests/PcmTelephoneTest.java app/src/main/java/com/jbatomic/phone/RecentCalls.java tests/RecentCallsTest.java app/src/main/java/com/jbatomic/phone/ContactBook.java tests/ContactShieldTest.java
 java -cp "$out" ShieldRulesTest
 
 java -cp "$out" com.jbatomic.phone.DialSearchTest
@@ -17,3 +17,5 @@ java -cp "$out" com.jbatomic.phone.SoundWaveTest
 java -cp "$out" com.jbatomic.phone.PcmTelephoneTest
 
 java -cp "$out" com.jbatomic.phone.RecentCallsTest
+
+java -cp "$out" com.jbatomic.phone.ContactShieldTest
