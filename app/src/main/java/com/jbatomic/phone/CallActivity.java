@@ -35,9 +35,9 @@ public class CallActivity extends Activity {
             default:return CallDesign.EAR;
         }
     }
-    void closePicker(){android.app.Dialog old=picker;picker=null;pickerCall=null;pickerRoute=-1;if(old!=null&&old.isShowing())old.dismiss();}
-    void bindPicker(android.app.Dialog dialog,Call call,int route){picker=dialog;pickerCall=call;pickerRoute=route;dialog.setOnDismissListener(d->{if(picker==dialog){picker=null;pickerCall=null;pickerRoute=-1;}stopTone();});}
-    boolean current(Call c){AtomicInCallService s=AtomicInCallService.instance;return foreground&&s!=null&&s.current()==c&&c.getState()!=Call.STATE_DISCONNECTED;}
+    void closePicker(){android.app.Dialog old=picker;picker=null;pickerCall=null;pickerRoute=-1;stopTone();if(old!=null&&old.isShowing())old.dismiss();}
+    void bindPicker(android.app.Dialog dialog,Call call,int route){picker=dialog;pickerCall=call;pickerRoute=route;dialog.setOnDismissListener(d->{if(picker==dialog){picker=null;pickerCall=null;pickerRoute=-1;stopTone();}});}
+    boolean current(Call c){AtomicInCallService s=AtomicInCallService.instance;return foreground&&c!=null&&s!=null&&s.current()==c&&c.getState()!=Call.STATE_DISCONNECTED&&c.getState()!=Call.STATE_DISCONNECTING;}
     void audioPicker(Call c){
         AtomicInCallService s=AtomicInCallService.instance;if(s==null||!current(c))return;
         CallAudioState audio=s.getCallAudioState();if(audio==null)return;closePicker();
@@ -77,7 +77,7 @@ public class CallActivity extends Activity {
     void render(){
         if(!foreground)return;
         AtomicInCallService s=AtomicInCallService.instance;Call c=s==null?null:s.current();
-        if(picker!=null&&(c!=pickerCall||c==null||c.getState()!=Call.STATE_ACTIVE&&pickerRoute==-1))closePicker();
+        if(picker!=null&&(c!=pickerCall||c==null||c.getState()==Call.STATE_DISCONNECTED||c.getState()==Call.STATE_DISCONNECTING||(c.getState()!=Call.STATE_ACTIVE&&pickerRoute==-1)))closePicker();
         if(picker!=null&&pickerRoute!=-1&&s!=null){CallAudioState fresh=s.getCallAudioState();if(fresh==null||fresh.getRoute()!=pickerRoute)closePicker();}
         if(recorder.running()&&(c!=recordingCall||c==null||c.getState()!=Call.STATE_ACTIVE||s.calls.size()!=1))stopRecording();if(c==null){closePicker();finish();return;}
         LinearLayout frame=Ui.frame(this);LinearLayout root=Ui.content(this,frame);
