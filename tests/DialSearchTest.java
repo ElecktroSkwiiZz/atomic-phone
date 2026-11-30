@@ -9,12 +9,12 @@ public class DialSearchTest {
         check(DialSearch.matches("1234","0612345678",""));
         check(!DialSearch.matches("3","0612345678","356343"));
         check(!DialSearch.matches("999","0612345678","356343"));
-        check(DialSearch.identity("+33 4 95 20 59 01").equals(DialSearch.identity("0495205901")));
-        check(DialSearch.identity("0033495205901").equals("0495205901"));
+        check(DialSearch.identity("+33 6 12 34 56 78").equals(DialSearch.identity("0612345678")));
+        check(DialSearch.identity("0033612345678").equals("0612345678"));
         check(DialSearch.identity("+1 202 555 0143").equals("12025550143"));
-        check(DialSearch.matchesEither("049520","33495205901","0495205901",""));
-        check(DialSearch.matchesEither("3349520","0495205901","0495205901",""));
-        check(DialSearch.matchesEither("003349520","0495205901","0495205901",""));
+        check(DialSearch.matchesEither("061234","33612345678","0612345678",""));
+        check(DialSearch.matchesEither("3361234","0612345678","0612345678",""));
+        check(DialSearch.matchesEither("003361234","0612345678","0612345678",""));
         System.out.println("13 T9 checks passed");
     }
 }
