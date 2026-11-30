@@ -26,7 +26,7 @@ public class CallActivity extends Activity {
         if(ring){LinearLayout line=Ui.row(this);root.addView(line);Ui.weight(Ui.action(this,line,t("Refuser","Decline"),Ui.RED,Ui.foreground(Ui.RED),()->c.reject(false,null)));Ui.weight(Ui.action(this,line,t("Répondre","Answer"),Ui.GREEN,Ui.foreground(Ui.GREEN),()->c.answer(VideoProfile.STATE_AUDIO_ONLY)));}
         else{
             LinearLayout panel=Ui.card(this,root);CallAudioState audio=s.getCallAudioState();
-            if(audio!=null){LinearLayout row=Ui.row(this);panel.addView(row);Ui.weight(Ui.action(this,row,audio.isMuted()?t("Micro coupé","Muted"):t("Micro","Mute"),audio.isMuted()?Ui.BLUE:Ui.BG,audio.isMuted()?Ui.BG:Ui.TEXT,()->s.setMuted(!audio.isMuted())));
+            if(audio!=null){LinearLayout row=Ui.row(this);panel.addView(row);Ui.weight(Ui.action(this,row,audio.isMuted()?t("Micro coupé","Muted"):t("Micro","Mute"),audio.isMuted()?Ui.BLUE:Ui.BG,audio.isMuted()?Ui.foreground(Ui.BLUE):Ui.TEXT,()->s.setMuted(!audio.isMuted())));
                 Ui.weight(Ui.button(this,row,t("Audio","Audio"),()->{ArrayList<String> names=new ArrayList<>();ArrayList<Integer> routes=new ArrayList<>();int[] ids={CallAudioState.ROUTE_EARPIECE,CallAudioState.ROUTE_SPEAKER,CallAudioState.ROUTE_BLUETOOTH,CallAudioState.ROUTE_WIRED_HEADSET};String[] labels={t("Écouteur","Earpiece"),t("Haut-parleur","Speaker"),"Bluetooth",t("Casque filaire","Wired headset")};for(int i=0;i<ids.length;i++)if((audio.getSupportedRouteMask()&ids[i])!=0){names.add(labels[i]);routes.add(ids[i]);}if(!names.isEmpty())new android.app.AlertDialog.Builder(this).setTitle(t("Sortie audio","Audio route")).setItems(names.toArray(new String[0]),(d,i)->s.setAudioRoute(routes.get(i))).show();}));}
             LinearLayout row=Ui.row(this);panel.addView(row);Ui.weight(Ui.button(this,row,t("Clavier","Keypad"),()->{String[] keys={"1","2","3","4","5","6","7","8","9","*","0","#"};new android.app.AlertDialog.Builder(this).setItems(keys,(d,i)->{c.playDtmfTone(keys[i].charAt(0));new android.os.Handler(getMainLooper()).postDelayed(c::stopDtmfTone,180);}).show();}));
             if(c.getDetails().can(Call.Details.CAPABILITY_HOLD))Ui.weight(Ui.button(this,row,c.getState()==Call.STATE_HOLDING?t("Reprendre","Resume"):t("Attente","Hold"),()->{if(c.getState()==Call.STATE_HOLDING)c.unhold();else c.hold();}));
@@ -49,7 +49,7 @@ public class CallActivity extends Activity {
             .setMessage(t("Informez votre interlocuteur et obtenez son consentement avant de continuer. Le fichier reste sur cet appareil. La capture s’arrête si l’écran d’appel est quitté ou si l’appel change.","Inform the other party and obtain consent before continuing. The file stays on this device. Recording stops when leaving this screen or when the call changes."))
             .setNegativeButton(t("Annuler","Cancel"),null).setPositiveButton(t("Consentement obtenu — REC","Consent obtained — REC"),(d,w)->{
                 AtomicInCallService s=AtomicInCallService.instance;
-                if(s==null||s.current()!=c||s.calls.size()!=1||c.getState()!=Call.STATE_ACTIVE||!hasWindowFocus()&&isFinishing())return;
+                if(s==null||s.current()!=c||s.calls.size()!=1||c.getState()!=Call.STATE_ACTIVE||isFinishing()||isDestroyed())return;
                 if(recorder.start(this,()->{recordingCall=null;Ui.toast(this,t("Capture interrompue","Recording interrupted"));render();})){recordingCall=c;render();}
                 else Ui.toast(this,t("Impossible de démarrer la capture","Could not start recording"));
             }).show();
