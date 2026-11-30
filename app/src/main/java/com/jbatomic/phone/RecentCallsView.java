@@ -24,6 +24,7 @@ final class RecentCallsView {
     final TextView empty;
     final HistoryAdapter adapter;
     final ArrayList<RecentCalls.Entry> entries=new ArrayList<>();
+    final Map<String,HistoryLine> lines=new HashMap<>();
     final ZoneId zone=ZoneId.systemDefault();
     String failure=null;
     boolean loading=false;
@@ -90,6 +91,7 @@ final class RecentCallsView {
         loading=true;lastRefresh=SystemClockCompat.now();failure=null;update();
         a.contactsWorker.execute(()->{
             ArrayList<RecentCalls.Entry> loaded=new ArrayList<>();String error=null;
+            Map<String,HistoryLine> resolved=new HashMap<>();
             try{
                 if(a.checkSelfPermission(Manifest.permission.READ_CALL_LOG)!=PackageManager.PERMISSION_GRANTED)throw new SecurityException();
                 Set<String> favorites=new HashSet<>(a.getSharedPreferences("favorites",Context.MODE_PRIVATE).getStringSet("numbers",Collections.emptySet()));
@@ -100,7 +102,9 @@ final class RecentCallsView {
                         String raw=c.getInt(5)==CallLog.Calls.PRESENTATION_ALLOWED?c.getString(0):"";
                         if(raw==null)raw="";
                         String cached=raw.isEmpty()?"":c.getString(1),known=raw.isEmpty()?null:Advanced.lookup(a,raw);
-                        loaded.add(new RecentCalls.Entry(raw,known!=null?known:cached,String.valueOf(c.getString(7))+"/"+String.valueOf(c.getString(6)),c.getLong(2),c.getLong(3),c.getInt(4),favorites.contains(ShieldRules.normalize(raw)),known!=null));
+                        String account=String.valueOf(c.getString(7))+"/"+String.valueOf(c.getString(6));
+                        if(!resolved.containsKey(account))resolved.put(account,HistoryLine.resolve(a,c.getString(7),c.getString(6)));
+                        loaded.add(new RecentCalls.Entry(raw,known!=null?known:cached,account,c.getLong(2),c.getLong(3),c.getInt(4),favorites.contains(ShieldRules.normalize(raw)),known!=null));
                     }
                 }
             }catch(SecurityException e){error=t("Autorisation du journal refusée","Call history permission denied");}
@@ -108,7 +112,7 @@ final class RecentCallsView {
             final String result=error;
             a.runOnUiThread(()->{
                 if(a.isDestroyed()||a.recentsView!=this||a.tab!=1)return;
-                loading=false;failure=result;entries.clear();entries.addAll(loaded);update();
+                loading=false;failure=result;entries.clear();entries.addAll(loaded);lines.clear();lines.putAll(resolved);update();
             });
         });
     }
@@ -128,6 +132,8 @@ final class RecentCallsView {
             Ui.button(a,s.body,t("Ajouter aux contacts","Add to contacts"),()->{s.dialog.dismiss();try{a.startActivity(new Intent(Intent.ACTION_INSERT_OR_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE,e.number));}catch(RuntimeException ex){Ui.toast(a,t("Contacts indisponibles","Contacts unavailable"));}});
             Ui.button(a,s.body,t("Plus d’actions","More actions"),()->{s.dialog.dismiss();a.numberActions(e.number,true);});
         }
+        HistoryLine source=lines.get(e.account);
+        if(source!=null)Ui.caption(a,s.body,t("Ligne utilisée : ","Line used: ")+source.full());
         Ui.caption(a,s.body,t("HISTORIQUE","HISTORY")+" • "+group.calls.size());
         for(RecentCalls.Entry item:group.calls){
             LinearLayout row=Ui.row(a);row.setPadding(dp(8),dp(8),dp(8),dp(8));s.body.addView(row,new LinearLayout.LayoutParams(-1,-2));
@@ -155,8 +161,9 @@ final class RecentCallsView {
         }
     }
     private final class HistoryRow extends LinearLayout{
-        final LinearLayout line,avatar,info,meta,callButton;
-        final TextView title,number,summary,clock,initial;
+        final LinearLayout line,avatar,info,meta,callButton,lineBadge;
+        final TextView title,number,summary,clock,initial,simLabel;
+        final View simIcon;
         View typeIcon;
         RecentCalls.Group group;
         HistoryRow(){
@@ -168,6 +175,9 @@ final class RecentCallsView {
             title=Ui.text(a,"",15,Ui.foreground(Ui.PANEL),true);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);info.addView(title);
             number=Ui.text(a,"",12,secondary(Ui.PANEL),false);number.setSingleLine(true);number.setEllipsize(TextUtils.TruncateAt.END);info.addView(number);
             meta=Ui.row(a);info.addView(meta);summary=Ui.text(a,"",12,secondary(Ui.PANEL),false);summary.setMaxLines(2);meta.addView(summary,new LayoutParams(0,-2,1));
+            lineBadge=Ui.row(a);info.addView(lineBadge,new LayoutParams(-1,-2));
+            simIcon=CallDesign.icon(a,CallDesign.SIM,secondary(Ui.PANEL));lineBadge.addView(simIcon,new LayoutParams(dp(14),dp(14)));
+            simLabel=Ui.text(a,"",11,secondary(Ui.PANEL),true);simLabel.setPadding(dp(4),0,0,0);simLabel.setSingleLine(true);simLabel.setEllipsize(TextUtils.TruncateAt.END);lineBadge.addView(simLabel,new LayoutParams(0,-2,1));
             LinearLayout right=Ui.column(a);right.setGravity(Gravity.CENTER);line.addView(right,new LayoutParams(dp(56),-2));
             clock=Ui.text(a,"",11,secondary(Ui.PANEL),false);Ui.center(clock);right.addView(clock,new LayoutParams(-1,-2));
             callButton=Ui.row(a);callButton.setGravity(Gravity.CENTER);int bg=Ui.mix(Ui.PANEL,Ui.GREEN);Ui.surface(a,callButton,bg,24);
@@ -185,9 +195,16 @@ final class RecentCallsView {
             if(typeIcon!=null)meta.removeView(typeIcon);typeIcon=CallDesign.icon(a,symbol(e.type),color);
             LinearLayout.LayoutParams ip=new LayoutParams(dp(16),dp(16));ip.rightMargin=dp(4);meta.addView(typeIcon,0,ip);
             summary.setTextColor(color);summary.setText(direction(e.type)+(g.calls.size()>1?" • "+g.calls.size()+" "+t("appels","calls"):e.duration>0?" • "+duration(e.duration):"")+(e.publicNumber?" • "+t("Public","Public"):""));
+            HistoryLine source=lines.get(e.account);
+            lineBadge.setVisibility(source==null?View.GONE:View.VISIBLE);
+            if(source!=null){
+                simLabel.setText(source.full());
+                simLabel.setTextColor(source.slot==1?accent(RecentCalls.TYPE_IN):secondary(Ui.PANEL));
+                lineBadge.setContentDescription(t("Ligne utilisée : ","Line used: ")+source.full());
+            }else simLabel.setText("");
             clock.setText(time(e.date));
             callButton.setVisibility(e.dialable()?View.VISIBLE:View.INVISIBLE);callButton.setContentDescription(t("Rappeler ","Call back ")+name);
-            line.setContentDescription(name+", "+direction(e.type)+", "+time(e.date)+", "+g.calls.size()+" "+t("appels. Afficher les détails","calls. Show details"));
+            line.setContentDescription(name+", "+direction(e.type)+", "+time(e.date)+", "+(source==null?"":source.full()+", ")+g.calls.size()+" "+t("appels. Afficher les détails","calls. Show details"));
         }
     }
     static String initials(String s){
