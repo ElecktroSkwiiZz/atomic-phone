@@ -13,7 +13,7 @@ import android.telecom.*;
 import android.widget.*;
 import java.util.*;
 public class MainActivity extends Activity {
-    EditText number; LinearLayout root,suggestions; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false,roleDenied=false; String requestedRole;
+    EditText number; LinearLayout root,suggestions; HorizontalScrollView suggestionScroll; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false,roleDenied=false; String requestedRole;
     String t(String f,String e){return Ui.t(f,e);}
     TelecomManager telecom(){return getSystemService(TelecomManager.class);}
     boolean allowed(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
@@ -39,10 +39,17 @@ public class MainActivity extends Activity {
     }
     void home(){
         page(0,t("Clavier","Dial pad"));
+        root.setFocusableInTouchMode(true);root.requestFocus();
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);if(ime!=null)ime.hideSoftInputFromWindow(root.getWindowToken(),0);
         if(!role(RoleManager.ROLE_DIALER)){LinearLayout card=Ui.card(this,root);Ui.caption(this,card,t("ATOMIC Phone n’est pas votre téléphone par défaut.","ATOMIC Phone is not your default dialer."));Ui.action(this,card,t("Configurer","Set up"),Ui.BLUE,Ui.foreground(Ui.BLUE),this::beginSetup);}
-        number=new EditText(this);number.setSingleLine();number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);number.setShowSoftInputOnFocus(false);number.setTextColor(Ui.TEXT);number.setHintTextColor(Ui.MUTED);number.setTextSize(29*Ui.scale);number.setGravity(android.view.Gravity.CENTER);number.setBackground(null);number.setHint(t("Composer un numéro","Enter number"));number.setText(draft);number.setSelection(number.length());root.addView(number,new LinearLayout.LayoutParams(-1,Ui.dp(this,62)));
+        number=new EditText(this){
+            @Override public boolean onCheckIsTextEditor(){return false;}
+            @Override public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo outAttrs){return null;}
+        };number.setSingleLine();number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);number.setShowSoftInputOnFocus(false);number.setOnFocusChangeListener((v,focused)->{if(focused){android.view.inputmethod.InputMethodManager manager=getSystemService(android.view.inputmethod.InputMethodManager.class);if(manager!=null)manager.hideSoftInputFromWindow(v.getWindowToken(),0);}});number.setTextColor(Ui.TEXT);number.setHintTextColor(Ui.MUTED);number.setTextSize(29*Ui.scale);number.setGravity(android.view.Gravity.CENTER);number.setBackground(null);number.setHint(t("Composer un numéro","Enter number"));number.setText(draft);number.setSelection(number.length());root.addView(number,new LinearLayout.LayoutParams(-1,Ui.dp(this,62)));
         number.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){draft=s.toString();updateSuggestions();}public void afterTextChanged(android.text.Editable e){}});
-        suggestions=Ui.column(this);root.addView(suggestions);loadSuggestions(number);updateSuggestions();
+        suggestionScroll=new HorizontalScrollView(this);suggestionScroll.setHorizontalScrollBarEnabled(false);suggestionScroll.setFillViewport(false);suggestionScroll.setFocusable(false);
+        suggestions=Ui.row(this);suggestionScroll.addView(suggestions,new HorizontalScrollView.LayoutParams(-2,-1));root.addView(suggestionScroll,new LinearLayout.LayoutParams(-1,Ui.dp(this,52)));loadSuggestions(number);updateSuggestions();
         String[] keys={"1","2","3","4","5","6","7","8","9","*","0","#"};String[] letters={"","ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ","","+",""};
         for(int row=0;row<4;row++){LinearLayout line=Ui.row(this);root.addView(line);for(int col=0;col<3;col++){final String k=keys[row*3+col];LinearLayout key=Ui.key(this,line,k,letters[row*3+col],()->insert(k));if(k.equals("0"))key.setOnLongClickListener(v->{insert("+");return true;});}}
         Ui.gap(this,root,8);LinearLayout actions=Ui.row(this);root.addView(actions);Button back=Ui.button(this,actions,"⌫",()->{int a=number.getSelectionStart(),b=number.getSelectionEnd();if(a<0||b<0){a=number.length();b=a;}int lo=Math.min(a,b),hi=Math.max(a,b);if(lo!=hi)number.getText().delete(lo,hi);else if(lo>0)number.getText().delete(lo-1,lo);});back.setContentDescription(t("Effacer un chiffre","Delete digit"));back.setOnLongClickListener(v->{number.setText("");return true;});Ui.weight(back);
@@ -51,8 +58,8 @@ public class MainActivity extends Activity {
         Ui.button(this,root,t("Ajouter aux contacts","Add to contacts"),()->{String n=number.getText().toString().trim();if(n.isEmpty())return;try{startActivity(new Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE,n));}catch(RuntimeException e){Ui.toast(this,t("Application Contacts indisponible","Contacts app unavailable"));}});
     }
     static final class DialEntry{
-        final String name,number,digits,keys;
-        DialEntry(String n,String p){name=n;number=p;digits=DialSearch.digits(p);keys=DialSearch.t9(n);}
+        final String name,number,digits,keys,identity;
+        DialEntry(String n,String p){name=n;number=p;digits=DialSearch.digits(p);keys=DialSearch.t9(n);identity=DialSearch.identity(p);}
     }
     void loadSuggestions(EditText field){
         if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){dialEntries=Collections.emptyList();return;}
@@ -60,7 +67,7 @@ public class MainActivity extends Activity {
             ArrayList<DialEntry> entries=new ArrayList<>();HashSet<String> seen=new HashSet<>();
             if(checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED){
                 try(Cursor c=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,null)){
-                    while(c!=null&&c.moveToNext()&&entries.size()<2000){String n=c.getString(0),p=c.getString(1);if(p==null||!seen.add(p))continue;entries.add(new DialEntry(n==null?p:n,p));}
+                    while(c!=null&&c.moveToNext()&&entries.size()<2000){String n=c.getString(0),p=c.getString(1);if(p==null)continue;String identity=DialSearch.identity(p);if(identity.isEmpty()||!seen.add(identity))continue;entries.add(new DialEntry(n==null?p:n,p));}
                 }catch(SecurityException ignored){}catch(RuntimeException ignored){}
             }
             runOnUiThread(()->{if(!isDestroyed()&&number==field&&tab==0&&!setupMode){dialEntries=entries;updateSuggestions();}});
@@ -68,10 +75,17 @@ public class MainActivity extends Activity {
     }
     void updateSuggestions(){
         if(suggestions==null||tab!=0||setupMode)return;
-        suggestions.removeAllViews();String q=DialSearch.digits(draft);if(q.length()<2||!draft.matches("[0-9+ .()-]+"))return;int found=0;
-        for(DialEntry e:dialEntries)if(DialSearch.matches(q,e.digits,e.keys)&&!e.digits.equals(q)){
-            Button b=Ui.button(this,suggestions,e.name+" · "+e.number,()->number.setText(e.number));b.setTextSize(12*Ui.scale);if(++found==3)break;
+        suggestions.removeAllViews();String q=DialSearch.digits(draft);String identity=DialSearch.identity(draft);int found=0;
+        if(q.length()>=2&&draft.matches("[0-9+ .()-]+")&&checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED){
+            for(DialEntry e:dialEntries){
+                if(e.identity.equals(identity)||!DialSearch.matchesEither(q,e.digits,e.identity,e.keys))continue;
+                TextView chip=Ui.text(this,e.name+" · "+e.number,12,Ui.foreground(Ui.PANEL),false);
+                chip.setSingleLine();chip.setEllipsize(android.text.TextUtils.TruncateAt.END);chip.setGravity(android.view.Gravity.CENTER_VERTICAL);chip.setPadding(Ui.dp(this,12),0,Ui.dp(this,12),0);chip.setMaxWidth(Ui.dp(this,280));Ui.surface(this,chip,Ui.PANEL,Ui.rounding);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,Ui.dp(this,48));lp.setMargins(0,0,Ui.dp(this,8),0);suggestions.addView(chip,lp);chip.setFocusable(true);chip.setOnClickListener(v->{number.setText(e.number);number.setSelection(number.length());});if(++found==5)break;
+            }
         }
+        if(found==0){TextView hint=Ui.text(this,q.length()<2?t("Suggestions de contacts","Contact suggestions"):t("Aucune suggestion","No suggestions"),12,Ui.MUTED,false);hint.setSingleLine();hint.setGravity(android.view.Gravity.CENTER_VERTICAL);suggestions.addView(hint,new LinearLayout.LayoutParams(-2,-1));}
+        if(suggestionScroll!=null)suggestionScroll.scrollTo(0,0);
     }
     @Override protected void onDestroy(){contactsWorker.shutdownNow();stopPlayback();super.onDestroy();}
     void insert(String s){int a=number.getSelectionStart(),b=number.getSelectionEnd();if(a<0||b<0){a=number.length();b=a;}number.getText().replace(Math.min(a,b),Math.max(a,b),s);}
@@ -115,7 +129,7 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=34)Ui.button(this,c,t("Autorisation écran d’appel","Full-screen call permission"),()->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())));}catch(RuntimeException e){Ui.toast(this,t("Paramètre indisponible","Setting unavailable"));}});
         LinearLayout design=Ui.card(this,root);Ui.title(this,design,t("Apparence","Appearance"));Ui.button(this,design,t("Personnaliser le design","Customize design"),this::appearance);
         LinearLayout rec=Ui.card(this,root);Ui.title(this,rec,"ATOMIC Recorder");Ui.caption(this,rec,Recorder.supported(this)?t("Capture téléphonique privilégiée : compatibilité à tester.","Privileged call capture: compatibility untested."):t("Capture des deux voix non autorisée sur cet appareil.","Two-sided call capture is not permitted on this device."));Ui.button(this,rec,t("Mes enregistrements","My recordings"),this::recordings);
-        Ui.caption(this,root,"0.3.1-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        Ui.caption(this,root,"0.3.2-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void appearance(){
         page(4,t("Personnalisation","Customization"));SharedPreferences p=Ui.appearance(this);
