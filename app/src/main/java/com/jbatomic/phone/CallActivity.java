@@ -8,7 +8,8 @@ import android.widget.*;
 import java.util.*;
 public class CallActivity extends Activity {
     final Runnable listener=this::render;
-    final Recorder recorder=new Recorder(); Call recordingCall;
+    final Recorder recorder=new Recorder(); final PrivilegedRecorder privilegedRecorder=new PrivilegedRecorder(this); Call recordingCall;
+    boolean recording(){return recorder.running()||privilegedRecorder.running();}
     android.app.Dialog picker; Call pickerCall; int pickerRoute=-1; boolean foreground=false; android.app.Dialog soundDialog; Call soundCall;
     final android.os.Handler toneHandler=new android.os.Handler(android.os.Looper.getMainLooper()); Call toneCall;
     String t(String f,String e){return Ui.t(f,e);}
@@ -113,7 +114,7 @@ public class CallActivity extends Activity {
         }catch(RuntimeException e){return false;}
     }
     void openSounds(Call c){
-        if(!current(c)||!soundAllowed(c))return;
+        if(!current(c)||!soundAllowed(c)||recording()||privilegedRecorder.busy())return;
         if(!PrivilegedSound.ready()){Ui.toast(this,t("Autorisez Shizuku ou Sui dans les fonctions avancées avant l’appel.","Authorize Shizuku or Sui in advanced features before the call."));return;}
         closeSounds();soundCall=c;soundDialog=Advanced.showSounds(this,true);
     }
@@ -122,7 +123,7 @@ public class CallActivity extends Activity {
         AtomicInCallService s=AtomicInCallService.instance;Call c=s==null?null:s.current();if(soundDialog!=null&&(c==null||c!=soundCall||!soundAllowed(c)))closeSounds();
         if(picker!=null&&(c!=pickerCall||c==null||c.getState()==Call.STATE_DISCONNECTED||c.getState()==Call.STATE_DISCONNECTING||(c.getState()!=Call.STATE_ACTIVE&&pickerRoute==-1)))closePicker();
         
-        if(recorder.running()&&(c!=recordingCall||c==null||c.getState()!=Call.STATE_ACTIVE||s.calls.size()!=1))stopRecording();if(c==null){closePicker();finish();return;}
+        if(recording()&&(c!=recordingCall||c==null||!soundAllowed(c)))stopRecording();if(c==null){closePicker();finish();return;}
         LinearLayout frame=Ui.frame(this);LinearLayout root=Ui.content(this,frame);
         LinearLayout header=Ui.row(this);root.addView(header);ImageView brand=new ImageView(this);brand.setImageResource(R.drawable.ic_atomic_phone);header.addView(brand,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));TextView title=Ui.text(this,t("Téléphone","Phone"),17,Ui.TEXT,true);title.setPadding(Ui.dp(this,10),0,0,0);header.addView(title);
         Ui.gap(this,root,14);
@@ -146,22 +147,26 @@ public class CallActivity extends Activity {
             if(changing)Ui.caption(this,root,t("Changement audio en cours…","Changing audio output…"));
             else if(next!=0&&next!=route&&s.canChangeRoute(c))Ui.caption(this,root,t("Audio : appuyez pour passer à ","Audio: tap to switch to ")+routeName(next));
             Ui.gap(this,root,8);
-            if(Advanced.soundboard(this)&&soundAllowed(c)&&!recorder.running())CallDesign.primary(this,root,CallDesign.MUSIC,"Soundboard",Ui.PANEL,()->openSounds(c));
-            if(recorder.running()){
-                TextView warning=Ui.text(this,t("● REC — Enregistrement en cours","● REC — Recording in progress"),16,0xffffffff,true);warning.setBackground(Ui.shape(this,0xffa82035,12));warning.setPadding(Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12));root.addView(warning);
-                CallDesign.primary(this,root,CallDesign.RECORD,t("Arrêter REC","Stop REC"),0xffa82035,()->{stopRecording();render();});
+            if(Advanced.soundboard(this)&&soundAllowed(c)&&!recording()&&!privilegedRecorder.busy())CallDesign.primary(this,root,CallDesign.MUSIC,"Soundboard",Ui.PANEL,()->openSounds(c));
+            if(recording()){
+                // A fixed REC indicator and stop action are rendered in the footer below.
             }else if(c.getState()==Call.STATE_ACTIVE&&s.calls.size()==1){
-                if(Recorder.supported(this))CallDesign.primary(this,root,CallDesign.RECORD,t("Enregistrer (REC)","Record (REC)"),Ui.PANEL,()->confirmRecording(c));
-                else Ui.caption(this,root,t("REC indisponible sur cet appareil","REC unavailable on this device"));
+                if(privilegedRecorder.busy())Ui.caption(this,root,t("Finalisation de l’enregistrement…","Finalizing recording…"));
+                else if(soundAllowed(c)&&(PrivilegedRecorder.ready()||Recorder.supported(this)))CallDesign.primary(this,root,CallDesign.RECORD,PrivilegedRecorder.ready()?t("Enregistrer • Shizuku","Record • Shizuku"):t("Enregistrer (REC)","Record (REC)"),Ui.PANEL,()->confirmRecording(c));
+                else if(soundAllowed(c))Ui.caption(this,root,t("REC : activez Shizuku dans les fonctions avancées.","REC: enable Shizuku in advanced features."));
             }
         }
         for(Call item:new ArrayList<>(s.calls)){if(item==c||item.getState()==Call.STATE_DISCONNECTED)continue;LinearLayout other=Ui.card(this,root);Ui.label(this,other,name(item),17);Ui.caption(this,other,state(item));CallerBadge.render(this,other,CallerBadge.raw(item));if(item.getState()==Call.STATE_RINGING){Ui.button(this,other,t("Répondre","Answer"),()->item.answer(VideoProfile.STATE_AUDIO_ONLY));Ui.button(this,other,t("Refuser","Decline"),()->item.reject(false,null));}else{if(item.getDetails().can(Call.Details.CAPABILITY_HOLD)||item.getState()==Call.STATE_HOLDING)Ui.button(this,other,item.getState()==Call.STATE_HOLDING?t("Reprendre","Resume"):t("Attente","Hold"),()->{if(item.getState()==Call.STATE_HOLDING)item.unhold();else item.hold();});Ui.button(this,other,t("Raccrocher","End call"),item::disconnect);}}
         LinearLayout footer=Ui.column(this);footer.setPadding(Ui.dp(this,16),Ui.dp(this,8),Ui.dp(this,16),Ui.dp(this,12));frame.addView(footer);
+        if(recording()||privilegedRecorder.busy()){
+            TextView warning=Ui.text(this,recording()?t("● REC — Capture active / préparation","● REC — Capturing / preparing"):t("REC — Arrêt en cours","REC — Stopping"),16,0xffffffff,true);warning.setBackground(Ui.shape(this,0xffa82035,12));warning.setPadding(Ui.dp(this,12),Ui.dp(this,8),Ui.dp(this,12),Ui.dp(this,8));footer.addView(warning);
+            if(recording())CallDesign.primary(this,footer,CallDesign.RECORD,t("Arrêter REC","Stop REC"),0xffa82035,()->{stopRecording();render();});
+        }
         if(ring){CallDesign.primary(this,footer,CallDesign.ANSWER,t("Répondre","Answer"),Ui.GREEN,()->{if(current(c))c.answer(VideoProfile.STATE_AUDIO_ONLY);});CallDesign.primary(this,footer,CallDesign.END,t("Refuser","Decline"),Ui.RED,()->{if(current(c))c.reject(false,null);});}
         else CallDesign.primary(this,footer,CallDesign.END,t("Raccrocher","End call"),Ui.RED,()->{if(current(c)){closeSounds();stopRecording();c.disconnect();}});
     }
     void confirmRecording(Call c){
-        if(!Recorder.supported(this))return;
+        if(!soundAllowed(c)||recording()||privilegedRecorder.busy()||(!PrivilegedRecorder.ready()&&!Recorder.supported(this)))return;
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},71);return;
         }
@@ -170,11 +175,21 @@ public class CallActivity extends Activity {
             .setNegativeButton(t("Annuler","Cancel"),null).setPositiveButton(t("Consentement obtenu — REC","Consent obtained — REC"),(d,w)->{
                 AtomicInCallService s=AtomicInCallService.instance;
                 if(s==null||s.current()!=c||s.calls.size()!=1||c.getState()!=Call.STATE_ACTIVE||!foreground||isFinishing()||isDestroyed())return;
-                if(recorder.start(this,()->{recordingCall=null;Ui.toast(this,t("Capture interrompue","Recording interrupted"));render();})){recordingCall=c;render();}
-                else Ui.toast(this,t("Impossible de démarrer la capture","Could not start recording"));
+                if(!soundAllowed(c)||recording()||privilegedRecorder.busy())return;
+                closeSounds();recordingCall=c;
+                if(PrivilegedRecorder.ready()){
+                    // Display the fixed consented REC indicator before the helper can capture.
+                    // bindUserService connects asynchronously, after this UI update.
+                    boolean started=privilegedRecorder.start((saved,error)->{
+                        recordingCall=null;
+                        if(!isDestroyed()){Ui.toast(this,saved?t("Enregistrement conservé • vérifiez les deux voix","Recording saved • verify both voices"):t("REC : ","REC: ")+(error.isEmpty()?t("Capture arrêtée","Capture stopped"):error));if(foreground&&!isFinishing())render();}
+                    });
+                    if(started)render();else{recordingCall=null;Ui.toast(this,t("Impossible de démarrer Shizuku REC","Could not start Shizuku REC"));}
+                }else if(recorder.start(this,()->{recordingCall=null;Ui.toast(this,t("Capture interrompue","Recording interrupted"));render();})){render();}
+                else{recordingCall=null;Ui.toast(this,t("Impossible de démarrer la capture","Could not start recording"));}
             }).show();
     }
-    void stopRecording(){if(recorder.running()){boolean saved=recorder.stop();Ui.toast(this,saved?t("Enregistrement conservé","Recording saved"):t("Enregistrement incomplet, supprimé","Incomplete recording discarded"));}recordingCall=null;}
+    void stopRecording(){privilegedRecorder.stop();if(recorder.running()){boolean saved=recorder.stop();Ui.toast(this,saved?t("Enregistrement conservé","Recording saved"):t("Enregistrement incomplet, supprimé","Incomplete recording discarded"));}recordingCall=null;}
     @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(req,permissions,grants);
         if(req==72){render();return;}

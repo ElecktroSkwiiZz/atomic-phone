@@ -6,8 +6,8 @@ android {
         applicationId = "com.jbatomic.phone"
         minSdk = 29
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.8.3-alpha"
+        versionCode = 19
+        versionName = "0.8.4-alpha"
     }
     val releaseStore = System.getenv("ANDROID_KEYSTORE_PATH")
     if (!releaseStore.isNullOrBlank()) {
