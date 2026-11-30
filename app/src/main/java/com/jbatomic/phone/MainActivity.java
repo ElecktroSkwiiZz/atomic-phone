@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
     void readIntent(Intent i){if(i!=null&&i.getData()!=null&&"tel".equals(i.getData().getScheme())){draft=i.getData().getSchemeSpecificPart();tab=0;}}
     void showTab(int n){stopPlayback();tab=n;switch(n){case 1:showRecords(true);break;case 2:showRecords(false);break;case 3:shield();break;case 4:settings();break;default:home();}}
     void page(int selected,String title){
-        tab=selected;LinearLayout frame=Ui.frame(this);
+        tab=selected;getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED|android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);LinearLayout frame=Ui.frame(this);
         LinearLayout header=Ui.row(this);header.setPadding(Ui.dp(this,16),Ui.dp(this,4),Ui.dp(this,16),Ui.dp(this,4));frame.addView(header);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_atomic_phone);header.addView(logo,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));
         TextView heading=Ui.text(this,title,20,Ui.TEXT,true);heading.setPadding(Ui.dp(this,10),0,0,0);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
