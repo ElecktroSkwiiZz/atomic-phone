@@ -9,10 +9,39 @@ public class AtomicInCallService extends InCallService {
     final ArrayList<Call> calls=new ArrayList<>();
     final Map<Call,Call.Callback> callbacks=new HashMap<>();
     static Runnable uiChanged;
-    static final String CHANNEL="atomic_calls";
-    @Override public void onCreate(){super.onCreate();instance=this;NotificationChannel channel=new NotificationChannel(CHANNEL,"ATOMIC Phone calls",NotificationManager.IMPORTANCE_HIGH);channel.setSound(null,null);channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);getSystemService(NotificationManager.class).createNotificationChannel(channel);}
+    static final String CHANNEL="atomic_calls", ONGOING="atomic_ongoing", MISSED="atomic_missed";
+    static void ensureChannels(android.content.Context context){
+        NotificationManager nm=context.getSystemService(NotificationManager.class);
+        NotificationChannel incoming=new NotificationChannel(CHANNEL,Ui.t("Appels entrants","Incoming calls"),NotificationManager.IMPORTANCE_HIGH);
+        incoming.setSound(null,null); // Telecom owns the ringtone; avoid a second sound.
+        incoming.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        NotificationChannel ongoing=new NotificationChannel(ONGOING,Ui.t("Appels en cours","Ongoing calls"),NotificationManager.IMPORTANCE_LOW);
+        ongoing.setSound(null,null);ongoing.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        NotificationChannel missed=new NotificationChannel(MISSED,Ui.t("Appels manqués","Missed calls"),NotificationManager.IMPORTANCE_DEFAULT);
+        missed.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        nm.createNotificationChannels(Arrays.asList(incoming,ongoing,missed));
+    }
+    static boolean canNotify(android.content.Context context){
+        return (Build.VERSION.SDK_INT<33||context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED)&&context.getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+    String callerLabel(Call c){
+        android.net.Uri uri=c.getDetails().getHandle();
+        String n=uri!=null&&"tel".equals(uri.getScheme())?uri.getSchemeSpecificPart():null;
+        String publicName=PublicNumbers.lookup(n);
+        if(publicName!=null)return publicName;
+        CharSequence display=c.getDetails().getCallerDisplayName();
+        return display!=null&&display.length()>0?display.toString():n==null?Ui.t("Numéro inconnu","Unknown number"):n;
+    }
+    void missed(Call c){
+        if(!canNotify(this))return;
+        Intent intent=new Intent(this,MainActivity.class).putExtra("showRecents",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent open=PendingIntent.getActivity(this,11,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Notification n=new Notification.Builder(this,MISSED).setSmallIcon(R.drawable.ic_call_notification).setContentTitle(Ui.t("Appel manqué","Missed call")).setContentText(callerLabel(c)).setCategory(Notification.CATEGORY_MISSED_CALL).setContentIntent(open).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build();
+        try{getSystemService(NotificationManager.class).notify(11,n);}catch(SecurityException ignored){}
+    }
+    @Override public void onCreate(){super.onCreate();instance=this;ensureChannels(this);}
     @Override public void onCallAdded(Call c){super.onCallAdded(c);calls.add(c);Call.Callback cb=new Call.Callback(){@Override public void onStateChanged(Call call,int state){refresh();}@Override public void onDetailsChanged(Call call,Call.Details d){refresh();}};callbacks.put(c,cb);c.registerCallback(cb);refresh();}
-    @Override public void onCallRemoved(Call c){Call.Callback cb=callbacks.remove(c);if(cb!=null)c.unregisterCallback(cb);calls.remove(c);refresh();super.onCallRemoved(c);}
+    @Override public void onCallRemoved(Call c){Call.Callback cb=callbacks.remove(c);if(cb!=null)c.unregisterCallback(cb);calls.remove(c);if(c.getDetails().getDisconnectCause()!=null&&c.getDetails().getDisconnectCause().getCode()==DisconnectCause.MISSED)missed(c);refresh();super.onCallRemoved(c);}
     @Override public void onCallAudioStateChanged(CallAudioState state){super.onCallAudioStateChanged(state);if(pendingRoute!=0&&route()==pendingRoute)clearPending();audioChanged();}
     private List<CallEndpoint> endpoints=Collections.emptyList();
     private boolean endpointsKnown=false, muteKnown=false, muted=false;
@@ -73,9 +102,9 @@ public class AtomicInCallService extends InCallService {
         boolean ring=c.getState()==Call.STATE_RINGING;
         Intent i=new Intent(this,CallActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi=PendingIntent.getActivity(this,10,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_call_notification).setContentTitle(ring?Ui.t("Appel entrant","Incoming call"):Ui.t("Appel en cours","Call in progress")).setContentText(Ui.t("Ouvrir ATOMIC Phone","Open ATOMIC Phone")).setContentIntent(pi).setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true);
+        Notification.Builder b=new Notification.Builder(this,ring?CHANNEL:ONGOING).setSmallIcon(R.drawable.ic_call_notification).setContentTitle(ring?Ui.t("Appel entrant","Incoming call"):Ui.t("Appel en cours","Call in progress")).setContentText(callerLabel(c)).setContentIntent(pi).setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setOnlyAlertOnce(true);
         if(ring)b.setFullScreenIntent(pi,true);
-        try{nm.notify(10,b.build());}catch(SecurityException ignored){}
+        if(canNotify(this)){try{nm.notify(10,b.build());}catch(SecurityException ignored){}}
         if(!ring&&uiChanged==null){try{startActivity(i);}catch(RuntimeException ignored){}}
     }
     @Override public void onDestroy(){clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
