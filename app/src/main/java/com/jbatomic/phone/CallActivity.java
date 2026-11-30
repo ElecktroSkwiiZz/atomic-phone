@@ -9,14 +9,14 @@ import java.util.*;
 public class CallActivity extends Activity {
     final Runnable listener=this::render;
     final Recorder recorder=new Recorder(); Call recordingCall;
-    android.app.Dialog picker; Call pickerCall; int pickerRoute=-1; boolean foreground=false;
+    android.app.Dialog picker; Call pickerCall; int pickerRoute=-1; boolean foreground=false; android.app.Dialog soundDialog; Call soundCall;
     final android.os.Handler toneHandler=new android.os.Handler(android.os.Looper.getMainLooper()); Call toneCall;
     String t(String f,String e){return Ui.t(f,e);}
     @Override public void onCreate(Bundle b){super.onCreate(b);setShowWhenLocked(true);setTurnScreenOn(true);}
     @Override protected void onResume(){super.onResume();foreground=true;AtomicInCallService.uiChanged=listener;render();}
-    @Override protected void onPause(){foreground=false;if(AtomicInCallService.uiChanged==listener)AtomicInCallService.uiChanged=null;closePicker();stopTone();stopRecording();super.onPause();}
+    @Override protected void onPause(){foreground=false;closeSounds();if(AtomicInCallService.uiChanged==listener)AtomicInCallService.uiChanged=null;closePicker();stopTone();stopRecording();super.onPause();}
     String number(Call c){return c.getDetails().getHandle()==null?t("Numéro inconnu","Unknown number"):c.getDetails().getHandle().getSchemeSpecificPart();}
-    String name(Call c){String known=PublicNumbers.lookup(number(c));if(known!=null)return known;CharSequence n=c.getDetails().getCallerDisplayName();return n!=null&&n.length()>0?n.toString():number(c);}
+    String name(Call c){String known=Advanced.lookup(this,number(c));if(known!=null)return known;CharSequence n=c.getDetails().getCallerDisplayName();return n!=null&&n.length()>0?n.toString():number(c);}
     String state(Call c){switch(c.getState()){case Call.STATE_RINGING:return t("Appel entrant","Incoming call");case Call.STATE_ACTIVE:return t("Appel en cours","Connected");case Call.STATE_HOLDING:return t("En attente","On hold");case Call.STATE_DIALING:case Call.STATE_CONNECTING:return t("Connexion…","Connecting…");default:return t("Appel","Call");}}
     String routeName(int route){
         switch(route){
@@ -56,9 +56,11 @@ public class CallActivity extends Activity {
         PhoneAccountHandle handle=c.getDetails().getAccountHandle();if(handle==null)return "";
         try{PhoneAccount account=getSystemService(TelecomManager.class).getPhoneAccount(handle);return account==null||account.getLabel()==null?"":account.getLabel().toString();}catch(SecurityException e){return "";}catch(RuntimeException e){return "";}
     }
+    void closeSounds(){if(soundDialog!=null){soundDialog.dismiss();soundDialog=null;soundCall=null;}}
+    void openSounds(Call c){if(!current(c)||c.getState()!=Call.STATE_ACTIVE)return;closeSounds();soundCall=c;soundDialog=Advanced.showSounds(this);}
     void render(){
         if(!foreground)return;
-        AtomicInCallService s=AtomicInCallService.instance;Call c=s==null?null:s.current();
+        AtomicInCallService s=AtomicInCallService.instance;Call c=s==null?null:s.current();if(soundDialog!=null&&(c==null||c!=soundCall||c.getState()!=Call.STATE_ACTIVE))closeSounds();
         if(picker!=null&&(c!=pickerCall||c==null||c.getState()==Call.STATE_DISCONNECTED||c.getState()==Call.STATE_DISCONNECTING||(c.getState()!=Call.STATE_ACTIVE&&pickerRoute==-1)))closePicker();
         
         if(recorder.running()&&(c!=recordingCall||c==null||c.getState()!=Call.STATE_ACTIVE||s.calls.size()!=1))stopRecording();if(c==null){closePicker();finish();return;}
@@ -68,7 +70,7 @@ public class CallActivity extends Activity {
         LinearLayout avatar=Ui.column(this);avatar.setGravity(Gravity.CENTER);android.graphics.drawable.GradientDrawable halo=Ui.shape(this,Ui.mix(Ui.PANEL,Ui.BLUE),64);halo.setStroke(Ui.dp(this,1),Ui.BLUE);avatar.setBackground(halo);
         LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(Ui.dp(this,94),Ui.dp(this,94));ap.gravity=Gravity.CENTER;root.addView(avatar,ap);
         String display=name(c),n=number(c);if(!display.equals(n)&&!display.trim().isEmpty()){String[] words=display.trim().split("\\s+");String initials=words[0].substring(0,1)+(words.length>1?words[words.length-1].substring(0,1):"");TextView letter=Ui.text(this,initials.toUpperCase(Locale.ROOT),30,Ui.foreground(Ui.mix(Ui.PANEL,Ui.BLUE)),true);Ui.center(letter);avatar.addView(letter);}else{avatar.addView(CallDesign.icon(this,CallDesign.PERSON,Ui.foreground(Ui.mix(Ui.PANEL,Ui.BLUE))),new LinearLayout.LayoutParams(Ui.dp(this,42),Ui.dp(this,42)));}
-        Ui.gap(this,root,10);Ui.center(Ui.label(this,root,display,28));if(!display.equals(n))Ui.center(Ui.label(this,root,n,16));if(PublicNumbers.lookup(n)!=null){TextView info=Ui.label(this,root,t("Numéro public répertorié • identité non garantie","Listed public number • identity not verified"),12);Ui.center(info);info.setTextColor(Ui.MUTED);}TextView status=Ui.label(this,root,state(c),16);Ui.center(status);status.setTextColor(Ui.MUTED);
+        Ui.gap(this,root,10);Ui.center(Ui.label(this,root,display,28));if(!display.equals(n))Ui.center(Ui.label(this,root,n,16));if(Advanced.lookup(this,n)!=null){TextView info=Ui.label(this,root,t("Numéro public répertorié • identité non garantie","Listed public number • identity not verified"),12);Ui.center(info);info.setTextColor(Ui.MUTED);}TextView status=Ui.label(this,root,state(c),16);Ui.center(status);status.setTextColor(Ui.MUTED);
         String line=lineName(c);if(!line.isEmpty()){TextView carrier=Ui.text(this,line,12,Ui.foreground(Ui.PANEL),true);Ui.center(carrier);carrier.setBackground(Ui.shape(this,Ui.PANEL,14));carrier.setPadding(Ui.dp(this,12),Ui.dp(this,6),Ui.dp(this,12),Ui.dp(this,6));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.gravity=Gravity.CENTER;root.addView(carrier,lp);}
         if(c.getState()==Call.STATE_ACTIVE&&c.getDetails().getConnectTimeMillis()>0){Chronometer clock=new Chronometer(this);clock.setTextColor(Ui.TEXT);clock.setTextSize(20*Ui.scale);clock.setGravity(Gravity.CENTER);clock.setBase(SystemClock.elapsedRealtime()-Math.max(0,System.currentTimeMillis()-c.getDetails().getConnectTimeMillis()));root.addView(clock);clock.start();}
         boolean ring=c.getState()==Call.STATE_RINGING;Ui.gap(this,root,16);
@@ -84,6 +86,7 @@ public class CallActivity extends Activity {
             if(changing)Ui.caption(this,root,t("Changement audio en cours…","Changing audio output…"));
             else if(next!=0&&next!=route)Ui.caption(this,root,t("Audio : appuyez pour passer à ","Audio: tap to switch to ")+routeName(next));
             Ui.gap(this,root,8);
+            if(Advanced.soundboard(this)&&c.getState()==Call.STATE_ACTIVE&&!recorder.running())CallDesign.primary(this,root,CallDesign.SPEAKER,"Soundboard",Ui.PANEL,()->openSounds(c));
             if(recorder.running()){
                 TextView warning=Ui.text(this,t("● REC — Enregistrement en cours","● REC — Recording in progress"),16,0xffffffff,true);warning.setBackground(Ui.shape(this,0xffa82035,12));warning.setPadding(Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12));root.addView(warning);
                 CallDesign.primary(this,root,CallDesign.RECORD,t("Arrêter REC","Stop REC"),0xffa82035,()->{stopRecording();render();});
