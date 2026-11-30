@@ -168,11 +168,12 @@ public class MainActivity extends Activity {
     PhoneAccountHandle effectiveLine(List<PhoneAccountHandle> live){
         if(explicitLine)return live.contains(selectedLine)?selectedLine:null;
         if(live.size()==1)return live.get(0);
-        try{PhoneAccountHandle preferred=telecom().getDefaultOutgoingPhoneAccount("tel");return live.contains(preferred)?preferred:null;}catch(RuntimeException ex){return null;}
+        if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)return null;
+        try{PhoneAccountHandle preferred=telecom().getDefaultOutgoingPhoneAccount("tel");return live.contains(preferred)?preferred:null;}catch(SecurityException ex){return null;}catch(RuntimeException ex){return null;}
     }
     String lineLabel(PhoneAccountHandle handle,List<PhoneAccountHandle> live){
         if(handle==null)return t("Choisir la ligne","Choose line");
-        try{PhoneAccount a=telecom().getPhoneAccount(handle);if(a!=null&&a.getLabel()!=null)return a.getLabel().toString();}catch(RuntimeException ignored){}
+        if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)==PackageManager.PERMISSION_GRANTED){try{PhoneAccount a=telecom().getPhoneAccount(handle);if(a!=null&&a.getLabel()!=null)return a.getLabel().toString();}catch(SecurityException ignored){}catch(RuntimeException ignored){}}
         return "SIM / eSIM "+(live.indexOf(handle)+1);
     }
     void refreshLineButton(){
