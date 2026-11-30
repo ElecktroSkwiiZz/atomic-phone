@@ -58,10 +58,23 @@ public class CallActivity extends Activity {
     }
     @SuppressWarnings("deprecation")
     List<PhoneAccountHandle> offeredAccounts(Call c){
-        Bundle extras=c.getDetails().getExtras();
-        if(extras==null)return Collections.emptyList();
-        ArrayList<PhoneAccountHandle> offered=extras.getParcelableArrayList(Call.AVAILABLE_PHONE_ACCOUNTS);
-        return offered==null?Collections.emptyList():new ArrayList<>(offered);
+        Bundle extras=c.getDetails().getIntentExtras();
+        ArrayList<PhoneAccountHandle> offered=extras==null?null:extras.getParcelableArrayList(Call.AVAILABLE_PHONE_ACCOUNTS);
+        if(offered==null||offered.isEmpty()){
+            extras=c.getDetails().getExtras();
+            offered=extras==null?null:extras.getParcelableArrayList(Call.AVAILABLE_PHONE_ACCOUNTS);
+        }
+        if(offered!=null&&!offered.isEmpty())return new ArrayList<>(offered);
+        // Some vendor Telecom implementations omit the candidate extras.
+        try{
+            List<PhoneAccountHandle> live=getSystemService(TelecomManager.class).getCallCapablePhoneAccounts();
+            List<PhoneAccountHandle> fallback=new ArrayList<>();
+            for(PhoneAccountHandle h:live){
+                PhoneAccount a=getSystemService(TelecomManager.class).getPhoneAccount(h);
+                if(a!=null&&a.hasCapabilities(PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION)&&a.supportsUriScheme("tel"))fallback.add(h);
+            }
+            return fallback;
+        }catch(RuntimeException e){return Collections.emptyList();}
     }
     void showSimChoices(LinearLayout root,Call c){
         List<PhoneAccountHandle> offered=offeredAccounts(c);
@@ -77,7 +90,12 @@ public class CallActivity extends Activity {
                 try{c.phoneAccountSelected(h,false);}catch(RuntimeException e){Ui.toast(this,t("Sélection refusée par Android","Android rejected account selection"));}
             });
         }
-        if(offered.isEmpty())Ui.caption(this,group,t("Android n’a fourni aucune ligne. Raccrochez et vérifiez les SIM actives.","Android supplied no lines. Hang up and check active SIMs."));
+        if(offered.isEmpty()){
+            Ui.caption(this,group,t("Aucune ligne disponible pour le moment. Actualisez ou vérifiez les autorisations téléphone.","No line available yet. Refresh or check phone permissions."));
+            Ui.button(this,group,t("Actualiser les SIM","Refresh SIMs"),this::render);
+            if(checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                Ui.button(this,group,t("Autoriser l’accès aux SIM","Allow SIM access"),()->requestPermissions(new String[]{android.Manifest.permission.READ_PHONE_STATE},72));
+        }
     }
     void closeSounds(){if(soundDialog!=null){soundDialog.dismiss();soundDialog=null;soundCall=null;}}
     boolean soundAllowed(Call c){
@@ -155,6 +173,7 @@ public class CallActivity extends Activity {
     void stopRecording(){if(recorder.running()){boolean saved=recorder.stop();Ui.toast(this,saved?t("Enregistrement conservé","Recording saved"):t("Enregistrement incomplet, supprimé","Incomplete recording discarded"));}recordingCall=null;}
     @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(req,permissions,grants);
+        if(req==72){render();return;}
         if(req==71&&grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)Ui.toast(this,t("Appuyez à nouveau sur REC pour confirmer le consentement.","Tap REC again to confirm consent."));
     }
 }

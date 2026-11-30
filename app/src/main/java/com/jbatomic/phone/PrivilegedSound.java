@@ -64,7 +64,7 @@ final class PrivilegedSound {
         };
         Session(Activity a,TextView status){
             this.a=a;this.status=status;
-            args=new Shizuku.UserServiceArgs(new ComponentName(a,UplinkService.class)).processNameSuffix("uplink").daemon(false).version(10).tag("atomic-uplink");
+            args=new Shizuku.UserServiceArgs(new ComponentName(a,UplinkService.class)).processNameSuffix("uplink").daemon(false).version(12).tag("atomic-uplink");
         }
         void lost(){remote=null;queued=null;generation=TOKENS.incrementAndGet();if(!closed)status.setText(t("Service audio déconnecté","Audio service disconnected"));}
         void play(File file,String name){
@@ -87,11 +87,13 @@ final class PrivilegedSound {
             worker.execute(()->{
                 try{
                     decode(file,new Sink(){
+                        PcmTelephone pcmFormat;
                         public void open(int rate,int channels)throws Exception{
-                            check(id);service.open(id,rate,channels);check(id);
+                            check(id);pcmFormat=new PcmTelephone(rate,channels);service.open(id,16000,1);check(id);
                             update(id,t("Injection en cours : ","Injecting: ")+name);
                         }
                         public void write(byte[] pcm)throws Exception{
+                            pcm=pcmFormat.convert(pcm);
                             int offset=0;long stall=SystemClock.elapsedRealtime();
                             while(offset<pcm.length){
                                 check(id);int size=Math.min(16384,pcm.length-offset);
@@ -104,7 +106,12 @@ final class PrivilegedSound {
                     long deadline=SystemClock.elapsedRealtime()+3000;
                     while(service.pending(id)>0){check(id);if(SystemClock.elapsedRealtime()>deadline)throw new IllegalStateException("Audio drain timed out");Thread.sleep(20);}
                     update(id,t("Injection terminée • audibilité distante à confirmer","Injection finished • confirm remote audibility"));
-                }catch(Exception e){update(id,t("Échec : ","Failed: ")+e.getMessage());}
+                }catch(Exception e){
+                    String error=String.valueOf(e.getMessage());
+                    android.util.Log.w("AtomicSoundboard","Privileged injection failed",e);
+                    if(error.contains("ERROR_DEAD_OBJECT"))update(id,t("Injection refusée (-6). Piste recréée si possible ; incompatibilité audio probable. ","Injection rejected (-6). Track recreated if possible; probable audio incompatibility. ")+PrivilegedSound.status());
+                    else update(id,t("Échec : ","Failed: ")+error);
+                }
                 finally{try{service.stop(id);}catch(Exception ignored){}}
             });
         }

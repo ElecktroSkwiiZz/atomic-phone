@@ -6,8 +6,8 @@ android {
         applicationId = "com.jbatomic.phone"
         minSdk = 29
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.6.1-alpha"
+        versionCode = 12
+        versionName = "0.6.2-alpha"
     }
     buildFeatures { aidl = true }
     compileOptions {

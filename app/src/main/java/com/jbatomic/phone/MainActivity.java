@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
         LinearLayout design=section(t("APPARENCE","APPEARANCE"));settingRow(design,CallDesign.PALETTE,t("Personnaliser le design","Customize design"),t("Thèmes, couleurs et disposition","Themes, colors and layout"),this::appearance);
         LinearLayout advanced=section(t("FONCTIONS AVANCÉES","ADVANCED FEATURES"));settingRow(advanced,CallDesign.SLIDERS,t("Fonctions avancées","Advanced features"),t("Soundboard, annuaire public et suggestions","Soundboard, public directory and suggestions"),this::advancedSettings);
         LinearLayout rec=section("ATOMIC RECORDER");settingRow(rec,CallDesign.RECORD,t("Mes enregistrements","My recordings"),Recorder.supported(this)?t("Capture privilégiée à tester","Privileged capture untested"):t("Capture des deux voix non autorisée","Two-sided capture not permitted"),this::recordings);
-        Ui.caption(this,root,"ATOMIC Phone 0.6.1-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        Ui.caption(this,root,"ATOMIC Phone 0.6.2-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void advancedSettings(){
         page(4,t("Fonctions avancées","Advanced features"));SharedPreferences prefs=Advanced.prefs(this);LinearLayout group=section(t("MODULES FACULTATIFS","OPTIONAL MODULES"));
@@ -304,7 +304,7 @@ public class MainActivity extends Activity {
     }
     void dialSelected(String n){
         if(explicitLine){PhoneAccountHandle handle=effectiveLine(availableLines());if(handle==null){refreshLineButton();showLinePicker(n);return;}place(n,handle);}
-        else place(n,null);
+        else place(n,effectiveLine(availableLines()));
     }
     void place(String n,PhoneAccountHandle h){
         // Permissions may change while the SIM selection dialog is visible.
