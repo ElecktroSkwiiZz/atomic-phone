@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
         LinearLayout design=section(t("APPARENCE","APPEARANCE"));settingRow(design,CallDesign.PALETTE,t("Personnaliser le design","Customize design"),t("Thèmes, couleurs et disposition","Themes, colors and layout"),this::appearance);
         LinearLayout advanced=section(t("FONCTIONS AVANCÉES","ADVANCED FEATURES"));settingRow(advanced,CallDesign.SLIDERS,t("Fonctions avancées","Advanced features"),t("Soundboard, annuaire public et suggestions","Soundboard, public directory and suggestions"),this::advancedSettings);
         LinearLayout rec=section("ATOMIC RECORDER");settingRow(rec,CallDesign.RECORD,t("Mes enregistrements","My recordings"),Recorder.supported(this)?t("Capture privilégiée à tester","Privileged capture untested"):t("Capture des deux voix non autorisée","Two-sided capture not permitted"),this::recordings);
-        Ui.caption(this,root,"ATOMIC Phone 0.6.0-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+        Ui.caption(this,root,"ATOMIC Phone 0.6.1-alpha • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
     void advancedSettings(){
         page(4,t("Fonctions avancées","Advanced features"));SharedPreferences prefs=Advanced.prefs(this);LinearLayout group=section(t("MODULES FACULTATIFS","OPTIONAL MODULES"));
@@ -271,15 +271,22 @@ public class MainActivity extends Activity {
     void refreshLineButton(){
         if(lineButton==null||tab!=0||setupMode)return;
         List<PhoneAccountHandle> live=availableLines();PhoneAccountHandle effective=effectiveLine(live);
-        String label=effective!=null?t("Ligne : ","Line: ")+lineLabel(effective,live):explicitLine?t("Ligne indisponible • changer","Line unavailable • change"):live.isEmpty()?t("SIM / eSIM • vérifier les lignes","SIM / eSIM • check lines"):t("Choisir la ligne","Choose line");
-        lineButton.setText(label+(live.size()>1?"  ↻":""));
+        String label=explicitLine?(effective!=null?t("Ligne : ","Line: ")+lineLabel(effective,live):t("Ligne indisponible • changer","Line unavailable • change")):effective!=null?t("Automatique : ","Automatic: ")+lineLabel(effective,live):t("Automatique • choix Android","Automatic • Android selection");
+        lineButton.setText(label+"  ▾");
         lineButton.setContentDescription(label+". "+t("Appuyer pour changer de ligne","Tap to change line"));
     }
-    void cycleLine(){
-        if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.READ_PHONE_STATE},13);return;}
-        List<PhoneAccountHandle> live=availableLines();if(live.isEmpty()){Ui.toast(this,t("Aucune ligne disponible","No line available"));return;}
-        PhoneAccountHandle current=effectiveLine(live);
-        int index=live.indexOf(current);selectedLine=live.get((index+1)%live.size());explicitLine=true;refreshLineButton();
+    void cycleLine(){showLinePicker(null);}
+    void showLinePicker(String pendingNumber){
+        List<PhoneAccountHandle> live=availableLines();
+        List<CallDesign.Choice> rows=new ArrayList<>();
+        rows.add(new CallDesign.Choice(CallDesign.DEFAULT_LINE,t("Automatique (Android)","Automatic (Android)"),t("Utiliser la préférence système ou demander la SIM","Use system preference or ask for SIM")));
+        for(PhoneAccountHandle h:live)rows.add(new CallDesign.Choice(CallDesign.SIM,lineLabel(h,live),t("Utiliser cette ligne","Use this line")));
+        int selected=explicitLine?(live.contains(selectedLine)?live.indexOf(selectedLine)+1:-1):0;
+        CallDesign.choices(this,t("Sélectionner la carte SIM","Select SIM card"),t("SIM ou eSIM pour les appels sortants","SIM or eSIM for outgoing calls"),rows.toArray(new CallDesign.Choice[0]),selected,index->{
+            if(index==0){explicitLine=false;selectedLine=null;}
+            else{PhoneAccountHandle chosen=live.get(index-1);if(!availableLines().contains(chosen)){refreshLineButton();Ui.toast(this,t("Cette ligne n’est plus disponible","This line is no longer available"));return;}explicitLine=true;selectedLine=chosen;}
+            refreshLineButton();if(pendingNumber!=null)dialSelected(pendingNumber);
+        });
     }
     boolean isEmergency(String n){
         if(android.telephony.PhoneNumberUtils.isEmergencyNumber(n))return true;
@@ -292,10 +299,12 @@ public class MainActivity extends Activity {
             try{telecom().placeCall(Uri.fromParts("tel",n,null),new Bundle());}catch(SecurityException ex){Ui.toast(this,t("Utilisez le téléphone système pour l’urgence","Use the system phone for emergency calls"));}catch(RuntimeException ex){Ui.toast(this,t("Utilisez le téléphone système pour l’urgence","Use the system phone for emergency calls"));}
             return;
         }
-        if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE},13);return;}
-        List<PhoneAccountHandle> live=availableLines();PhoneAccountHandle handle=effectiveLine(live);
-        if(handle==null){refreshLineButton();Ui.toast(this,t("Sélectionnez une ligne disponible avant d’appeler","Select an available line before calling"));return;}
-        place(n,handle);
+        if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CALL_PHONE},13);return;}
+        dialSelected(n);
+    }
+    void dialSelected(String n){
+        if(explicitLine){PhoneAccountHandle handle=effectiveLine(availableLines());if(handle==null){refreshLineButton();showLinePicker(n);return;}place(n,handle);}
+        else place(n,null);
     }
     void place(String n,PhoneAccountHandle h){
         // Permissions may change while the SIM selection dialog is visible.
@@ -305,8 +314,8 @@ public class MainActivity extends Activity {
         }
         try{
             Bundle b=new Bundle();
-            if(h==null||checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED||!telecom().getCallCapablePhoneAccounts().contains(h)){refreshLineButton();Ui.toast(this,t("Ligne indisponible, choisissez une autre ligne","Line unavailable, choose another line"));return;}
-            b.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,h);
+            if(h!=null){if(!availableLines().contains(h)){refreshLineButton();showLinePicker(n);return;}b.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,h);}
+            // Null account deliberately delegates selection to Telecom. Never silently replace an explicit SIM.
             telecom().placeCall(Uri.fromParts("tel",n,null),b);
         }catch(SecurityException e){
             Ui.toast(this,t("Autorisation d'appel refusée.","Call permission denied."));

@@ -17,7 +17,7 @@ public class CallActivity extends Activity {
     @Override protected void onPause(){foreground=false;closeSounds();if(AtomicInCallService.uiChanged==listener)AtomicInCallService.uiChanged=null;closePicker();stopTone();stopRecording();super.onPause();}
     String number(Call c){return c.getDetails().getHandle()==null?t("Numéro inconnu","Unknown number"):c.getDetails().getHandle().getSchemeSpecificPart();}
     String name(Call c){String known=Advanced.lookup(this,number(c));if(known!=null)return known;CharSequence n=c.getDetails().getCallerDisplayName();return n!=null&&n.length()>0?n.toString():number(c);}
-    String state(Call c){switch(c.getState()){case Call.STATE_RINGING:return t("Appel entrant","Incoming call");case Call.STATE_ACTIVE:return t("Appel en cours","Connected");case Call.STATE_HOLDING:return t("En attente","On hold");case Call.STATE_DIALING:case Call.STATE_CONNECTING:return t("Connexion…","Connecting…");default:return t("Appel","Call");}}
+    String state(Call c){switch(c.getState()){case Call.STATE_SELECT_PHONE_ACCOUNT:return t("Sélectionner la carte SIM","Select SIM card");case Call.STATE_RINGING:return t("Appel entrant","Incoming call");case Call.STATE_ACTIVE:return t("Appel en cours","Connected");case Call.STATE_HOLDING:return t("En attente","On hold");case Call.STATE_DIALING:case Call.STATE_CONNECTING:return t("Connexion…","Connecting…");default:return t("Appel","Call");}}
     String routeName(int route){
         switch(route){
             case CallAudioState.ROUTE_EARPIECE:return t("Écouteur","Earpiece");
@@ -56,6 +56,29 @@ public class CallActivity extends Activity {
         PhoneAccountHandle handle=c.getDetails().getAccountHandle();if(handle==null)return "";
         try{PhoneAccount account=getSystemService(TelecomManager.class).getPhoneAccount(handle);return account==null||account.getLabel()==null?"":account.getLabel().toString();}catch(SecurityException e){return "";}catch(RuntimeException e){return "";}
     }
+    @SuppressWarnings("deprecation")
+    List<PhoneAccountHandle> offeredAccounts(Call c){
+        Bundle extras=c.getDetails().getExtras();
+        if(extras==null)return Collections.emptyList();
+        ArrayList<PhoneAccountHandle> offered=extras.getParcelableArrayList(Call.AVAILABLE_PHONE_ACCOUNTS);
+        return offered==null?Collections.emptyList():new ArrayList<>(offered);
+    }
+    void showSimChoices(LinearLayout root,Call c){
+        List<PhoneAccountHandle> offered=offeredAccounts(c);
+        LinearLayout group=Ui.card(this,root);
+        Ui.title(this,group,t("Sélectionner la carte SIM","Select SIM card"));
+        Ui.caption(this,group,t("Choisissez la ligne pour continuer cet appel.","Choose the line to continue this call."));
+        int i=0;
+        for(PhoneAccountHandle h:offered){
+            String label=t("SIM / eSIM ","SIM / eSIM ")+(++i);
+            try{PhoneAccount a=getSystemService(TelecomManager.class).getPhoneAccount(h);if(a!=null&&a.getLabel()!=null)label=a.getLabel().toString();}catch(RuntimeException ignored){}
+            CallDesign.primary(this,group,CallDesign.SIM,label,Ui.PANEL,()->{
+                if(!current(c)||c.getState()!=Call.STATE_SELECT_PHONE_ACCOUNT||!offeredAccounts(c).contains(h))return;
+                try{c.phoneAccountSelected(h,false);}catch(RuntimeException e){Ui.toast(this,t("Sélection refusée par Android","Android rejected account selection"));}
+            });
+        }
+        if(offered.isEmpty())Ui.caption(this,group,t("Android n’a fourni aucune ligne. Raccrochez et vérifiez les SIM actives.","Android supplied no lines. Hang up and check active SIMs."));
+    }
     void closeSounds(){if(soundDialog!=null){soundDialog.dismiss();soundDialog=null;soundCall=null;}}
     boolean soundAllowed(Call c){
         AtomicInCallService service=AtomicInCallService.instance;
@@ -88,7 +111,8 @@ public class CallActivity extends Activity {
         String line=lineName(c);if(!line.isEmpty()){TextView carrier=Ui.text(this,line,12,Ui.foreground(Ui.PANEL),true);Ui.center(carrier);carrier.setBackground(Ui.shape(this,Ui.PANEL,14));carrier.setPadding(Ui.dp(this,12),Ui.dp(this,6),Ui.dp(this,12),Ui.dp(this,6));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.gravity=Gravity.CENTER;root.addView(carrier,lp);}
         if(c.getState()==Call.STATE_ACTIVE&&c.getDetails().getConnectTimeMillis()>0){Chronometer clock=new Chronometer(this);clock.setTextColor(Ui.TEXT);clock.setTextSize(20*Ui.scale);clock.setGravity(Gravity.CENTER);clock.setBase(SystemClock.elapsedRealtime()-Math.max(0,System.currentTimeMillis()-c.getDetails().getConnectTimeMillis()));root.addView(clock);clock.start();}
         boolean ring=c.getState()==Call.STATE_RINGING;Ui.gap(this,root,16);
-        if(!ring){
+        if(c.getState()==Call.STATE_SELECT_PHONE_ACCOUNT){showSimChoices(root,c);}
+        else if(!ring){
             LinearLayout controls=Ui.row(this);root.addView(controls);
             boolean mute=s.isMicMuted();int route=s.route(),mask=s.routeMask(),next=AudioCycle.next(route,mask);
             CallDesign.tile(this,controls,mute?CallDesign.MUTED_MIC:CallDesign.MIC,mute?t("Micro coupé","Muted"):t("Micro","Mic"),mute,s.hasAudio(),()->{if(current(c))s.setMuted(!s.isMicMuted());});
@@ -96,9 +120,9 @@ public class CallActivity extends Activity {
             boolean held=c.getState()==Call.STATE_HOLDING;
             CallDesign.tile(this,controls,held?CallDesign.RESUME:CallDesign.HOLD,held?t("Reprendre","Resume"):t("Attente","Hold"),held,c.getDetails().can(Call.Details.CAPABILITY_HOLD)||held,()->{if(current(c)){if(c.getState()==Call.STATE_HOLDING)c.unhold();else if(c.getDetails().can(Call.Details.CAPABILITY_HOLD))c.hold();}});
             boolean changing=s.pendingRoute!=0;
-            CallDesign.tile(this,controls,routeIcon(route),routeName(route),route==CallAudioState.ROUTE_SPEAKER||route==CallAudioState.ROUTE_BLUETOOTH||route==CallAudioState.ROUTE_WIRED_HEADSET,!changing&&next!=0&&next!=route,()->{if(current(c))s.cycleAudio(c);});
+            CallDesign.tile(this,controls,routeIcon(route),routeName(route),route==CallAudioState.ROUTE_SPEAKER||route==CallAudioState.ROUTE_BLUETOOTH||route==CallAudioState.ROUTE_WIRED_HEADSET,!changing&&next!=0&&next!=route&&s.canChangeRoute(c),()->{if(current(c))s.cycleAudio(c);});
             if(changing)Ui.caption(this,root,t("Changement audio en cours…","Changing audio output…"));
-            else if(next!=0&&next!=route)Ui.caption(this,root,t("Audio : appuyez pour passer à ","Audio: tap to switch to ")+routeName(next));
+            else if(next!=0&&next!=route&&s.canChangeRoute(c))Ui.caption(this,root,t("Audio : appuyez pour passer à ","Audio: tap to switch to ")+routeName(next));
             Ui.gap(this,root,8);
             if(Advanced.soundboard(this)&&soundAllowed(c)&&!recorder.running())CallDesign.primary(this,root,CallDesign.MUSIC,"Soundboard",Ui.PANEL,()->openSounds(c));
             if(recorder.running()){

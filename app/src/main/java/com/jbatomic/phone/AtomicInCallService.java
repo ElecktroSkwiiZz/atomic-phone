@@ -74,14 +74,15 @@ public class AtomicInCallService extends InCallService {
     boolean hasAudio(){return routeMask()!=0||getCallAudioState()!=null;}
     void clearPending(){routeGeneration++;pendingRoute=0;pendingCall=null;routeHandler.removeCallbacksAndMessages(null);}
     void routeFailed(long token){if(token!=routeGeneration)return;clearPending();audioChanged();if(uiChanged!=null)android.widget.Toast.makeText(this,Ui.t("Changement audio non confirmé par Android. Réessayez.","Audio change not confirmed by Android. Try again."),android.widget.Toast.LENGTH_SHORT).show();}
+    boolean canChangeRoute(Call call){if(call==null||current()!=call)return false;int state=call.getState();return state==Call.STATE_ACTIVE||state==Call.STATE_DIALING||state==Call.STATE_CONNECTING;}
     void cycleAudio(Call call){
-        if(call==null||current()!=call||pendingRoute!=0||call.getState()==Call.STATE_DISCONNECTED||call.getState()==Call.STATE_DISCONNECTING)return;
+        if(!canChangeRoute(call)||pendingRoute!=0)return;
         int target=AudioCycle.next(route(),routeMask());
         if(target==0||target==route())return;
         pendingRoute=target;pendingCall=call;long token=++routeGeneration;audioChanged();
-        routeHandler.postDelayed(()->{if(token!=routeGeneration)return;if(route()==target){clearPending();audioChanged();}else routeFailed(token);},3000);
+        routeHandler.postDelayed(()->{if(token!=routeGeneration)return;if(route()==target){clearPending();audioChanged();}else routeFailed(token);},6000);
         try{
-            if(Build.VERSION.SDK_INT>=34){requestModern(target,token);}
+            if(Build.VERSION.SDK_INT>=34&&endpointsKnown){requestModern(target,token);}
             else setAudioRoute(target);
         }catch(RuntimeException e){routeFailed(token);}
     }
@@ -96,7 +97,7 @@ public class AtomicInCallService extends InCallService {
     }
     Call current(){for(Call c:calls)if(c.getState()==Call.STATE_RINGING)return c;for(Call c:calls)if(c.getState()==Call.STATE_ACTIVE)return c;for(Call c:calls)if(c.getState()!=Call.STATE_DISCONNECTED)return c;return null;}
     void refresh(){
-        if(pendingCall!=null&&current()!=pendingCall)clearPending();
+        if(pendingCall!=null&&!canChangeRoute(pendingCall))clearPending();
         if(uiChanged!=null)uiChanged.run();
         NotificationManager nm=getSystemService(NotificationManager.class);Call c=current();if(c==null){nm.cancel(10);nm.cancel(12);return;}
         boolean ring=c.getState()==Call.STATE_RINGING;
