@@ -13,9 +13,61 @@ public class AtomicInCallService extends InCallService {
     @Override public void onCreate(){super.onCreate();instance=this;NotificationChannel channel=new NotificationChannel(CHANNEL,"ATOMIC Phone calls",NotificationManager.IMPORTANCE_HIGH);channel.setSound(null,null);channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);getSystemService(NotificationManager.class).createNotificationChannel(channel);}
     @Override public void onCallAdded(Call c){super.onCallAdded(c);calls.add(c);Call.Callback cb=new Call.Callback(){@Override public void onStateChanged(Call call,int state){refresh();}@Override public void onDetailsChanged(Call call,Call.Details d){refresh();}};callbacks.put(c,cb);c.registerCallback(cb);refresh();}
     @Override public void onCallRemoved(Call c){Call.Callback cb=callbacks.remove(c);if(cb!=null)c.unregisterCallback(cb);calls.remove(c);refresh();super.onCallRemoved(c);}
-    @Override public void onCallAudioStateChanged(CallAudioState state){super.onCallAudioStateChanged(state);if(uiChanged!=null)uiChanged.run();}
+    @Override public void onCallAudioStateChanged(CallAudioState state){super.onCallAudioStateChanged(state);if(pendingRoute!=0&&route()==pendingRoute)clearPending();audioChanged();}
+    private List<CallEndpoint> endpoints=Collections.emptyList();
+    private boolean endpointsKnown=false, muteKnown=false, muted=false;
+    private CallEndpoint endpoint;
+    int pendingRoute=0;
+    private long routeGeneration=0;
+    private Call pendingCall;
+    private final android.os.Handler routeHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    void audioChanged(){if(uiChanged!=null)uiChanged.run();}
+    @android.annotation.TargetApi(34)
+    @Override public void onAvailableCallEndpointsChanged(List<CallEndpoint> list){super.onAvailableCallEndpointsChanged(list);endpoints=new ArrayList<>(list);endpointsKnown=true;audioChanged();}
+    @android.annotation.TargetApi(34)
+    @Override public void onCallEndpointChanged(CallEndpoint value){super.onCallEndpointChanged(value);endpoint=value;if(pendingRoute!=0&&route()==pendingRoute)clearPending();audioChanged();}
+    @android.annotation.TargetApi(34)
+    @Override public void onMuteStateChanged(boolean value){super.onMuteStateChanged(value);muted=value;muteKnown=true;audioChanged();}
+    @android.annotation.TargetApi(34)
+    private int endpointRoute(CallEndpoint value){
+        if(value==null)return 0;
+        switch(value.getType()){
+            case CallEndpoint.TYPE_EARPIECE:return CallAudioState.ROUTE_EARPIECE;
+            case CallEndpoint.TYPE_SPEAKER:return CallAudioState.ROUTE_SPEAKER;
+            case CallEndpoint.TYPE_BLUETOOTH:return CallAudioState.ROUTE_BLUETOOTH;
+            case CallEndpoint.TYPE_WIRED_HEADSET:return CallAudioState.ROUTE_WIRED_HEADSET;
+            default:return 0;
+        }
+    }
+    int route(){if(Build.VERSION.SDK_INT>=34&&endpoint!=null)return endpointRoute(endpoint);CallAudioState a=getCallAudioState();return a==null?0:a.getRoute();}
+    int routeMask(){if(Build.VERSION.SDK_INT>=34&&endpointsKnown){int mask=0;for(CallEndpoint e:endpoints)mask|=endpointRoute(e);return mask;}CallAudioState a=getCallAudioState();return a==null?0:a.getSupportedRouteMask();}
+    boolean isMicMuted(){if(Build.VERSION.SDK_INT>=34&&muteKnown)return muted;CallAudioState a=getCallAudioState();return a!=null&&a.isMuted();}
+    boolean hasAudio(){return routeMask()!=0||getCallAudioState()!=null;}
+    void clearPending(){routeGeneration++;pendingRoute=0;pendingCall=null;routeHandler.removeCallbacksAndMessages(null);}
+    void routeFailed(long token){if(token!=routeGeneration)return;clearPending();audioChanged();if(uiChanged!=null)android.widget.Toast.makeText(this,Ui.t("Changement audio non confirmé par Android. Réessayez.","Audio change not confirmed by Android. Try again."),android.widget.Toast.LENGTH_SHORT).show();}
+    void cycleAudio(Call call){
+        if(call==null||current()!=call||pendingRoute!=0||call.getState()==Call.STATE_DISCONNECTED||call.getState()==Call.STATE_DISCONNECTING)return;
+        int target=AudioCycle.next(route(),routeMask());
+        if(target==0||target==route())return;
+        pendingRoute=target;pendingCall=call;long token=++routeGeneration;audioChanged();
+        routeHandler.postDelayed(()->{if(token!=routeGeneration)return;if(route()==target){clearPending();audioChanged();}else routeFailed(token);},3000);
+        try{
+            if(Build.VERSION.SDK_INT>=34){requestModern(target,token);}
+            else setAudioRoute(target);
+        }catch(RuntimeException e){routeFailed(token);}
+    }
+    @android.annotation.TargetApi(34)
+    private void requestModern(int target,long token){
+        CallEndpoint choice=null;for(CallEndpoint e:endpoints)if(endpointRoute(e)==target){choice=e;break;}
+        if(choice==null){routeFailed(token);return;}
+        requestCallEndpointChange(choice,getMainExecutor(),new android.os.OutcomeReceiver<Void,CallEndpointException>(){
+            @Override public void onResult(Void ignored){if(token==routeGeneration&&route()==target){clearPending();audioChanged();}}
+            @Override public void onError(CallEndpointException error){routeFailed(token);}
+        });
+    }
     Call current(){for(Call c:calls)if(c.getState()==Call.STATE_RINGING)return c;for(Call c:calls)if(c.getState()==Call.STATE_ACTIVE)return c;for(Call c:calls)if(c.getState()!=Call.STATE_DISCONNECTED)return c;return null;}
     void refresh(){
+        if(pendingCall!=null&&current()!=pendingCall)clearPending();
         if(uiChanged!=null)uiChanged.run();
         NotificationManager nm=getSystemService(NotificationManager.class);Call c=current();if(c==null){nm.cancel(10);return;}
         boolean ring=c.getState()==Call.STATE_RINGING;
@@ -26,5 +78,5 @@ public class AtomicInCallService extends InCallService {
         try{nm.notify(10,b.build());}catch(SecurityException ignored){}
         if(!ring&&uiChanged==null){try{startActivity(i);}catch(RuntimeException ignored){}}
     }
-    @Override public void onDestroy(){for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
+    @Override public void onDestroy(){clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
 }
