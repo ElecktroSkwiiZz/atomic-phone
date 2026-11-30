@@ -1,9 +1,10 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.1.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No recording, network backend, or automatic updates yet.
+**0.2.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No recording, network backend, or automatic updates yet.
 
 - Android 10+; Java 17 / native Android UI (no third-party runtime dependencies).
+- First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
 - Dial pad, system call-account selection (physical SIM/eSIM when exposed by Telecom), basic incoming/outgoing in-call controls, contacts and call history.
 - ATOMIC Shield: opt-in screening role, explicit block list and opt-in French automated-number-prefix filtering. Prefixes are not proof of fraud; default is allow. Private/unknown callers are allowed by default.
 - ATOMIC Recorder: explanatory placeholder only. No audio captured; Android restricts cellular call capture. Future recording requires verified capabilities, informed consent, persistent on-screen indicator and protected local storage.
