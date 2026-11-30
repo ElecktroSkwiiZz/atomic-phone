@@ -188,8 +188,17 @@ public class MainActivity extends Activity {
         PhoneAccountHandle current=effectiveLine(live);
         int index=live.indexOf(current);selectedLine=live.get((index+1)%live.size());explicitLine=true;refreshLineButton();
     }
+    boolean isEmergency(String n){
+        if(android.telephony.PhoneNumberUtils.isEmergencyNumber(n))return true;
+        try{return getSystemService(android.telephony.TelephonyManager.class).isEmergencyNumber(n);}catch(SecurityException ex){return false;}catch(RuntimeException ex){return false;}
+    }
     void chooseLine(){
         String n=number.getText().toString().trim();if(n.isEmpty())return;
+        if(isEmergency(n)){
+            if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CALL_PHONE},13);return;}
+            try{telecom().placeCall(Uri.fromParts("tel",n,null),new Bundle());}catch(SecurityException ex){Ui.toast(this,t("Utilisez le téléphone système pour l’urgence","Use the system phone for emergency calls"));}catch(RuntimeException ex){Ui.toast(this,t("Utilisez le téléphone système pour l’urgence","Use the system phone for emergency calls"));}
+            return;
+        }
         if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE},13);return;}
         List<PhoneAccountHandle> live=availableLines();PhoneAccountHandle handle=effectiveLine(live);
         if(handle==null){refreshLineButton();Ui.toast(this,t("Sélectionnez une ligne disponible avant d’appeler","Select an available line before calling"));return;}
