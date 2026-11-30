@@ -10,6 +10,7 @@ import android.os.Process;
 import java.util.concurrent.*;
 
 /** Only accepts PCM from the owning app. No filesystem, microphone, shell commands or network. */
+@android.annotation.TargetApi(33)
 public final class UplinkService extends IUplink.Stub {
     private final Context context;
     private final int owner;
@@ -67,7 +68,8 @@ public final class UplinkService extends IUplink.Stub {
         authorize();
         long identity=Binder.clearCallingIdentity();
         try{
-            if(track==null||id!=token||!active()){release();throw new IllegalStateException("No active uplink");}
+            if(track==null||id!=token)throw new IllegalStateException("No active uplink");
+            if(!active()){release();throw new IllegalStateException("Call ended");}
             if(pcm==null||pcm.length>32768||pcm.length%frameBytes!=0)throw new IllegalArgumentException("Invalid PCM block");
             int n=track.write(pcm,0,pcm.length,AudioTrack.WRITE_NON_BLOCKING);
             if(n<0){release();throw new IllegalStateException("AudioTrack write error "+n);}

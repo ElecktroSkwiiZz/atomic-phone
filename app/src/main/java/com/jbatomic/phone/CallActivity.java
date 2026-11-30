@@ -112,7 +112,7 @@ public class CallActivity extends Activity {
         for(Call item:new ArrayList<>(s.calls)){if(item==c||item.getState()==Call.STATE_DISCONNECTED)continue;LinearLayout other=Ui.card(this,root);Ui.label(this,other,name(item),17);Ui.caption(this,other,state(item));if(item.getState()==Call.STATE_RINGING){Ui.button(this,other,t("Répondre","Answer"),()->item.answer(VideoProfile.STATE_AUDIO_ONLY));Ui.button(this,other,t("Refuser","Decline"),()->item.reject(false,null));}else{if(item.getDetails().can(Call.Details.CAPABILITY_HOLD)||item.getState()==Call.STATE_HOLDING)Ui.button(this,other,item.getState()==Call.STATE_HOLDING?t("Reprendre","Resume"):t("Attente","Hold"),()->{if(item.getState()==Call.STATE_HOLDING)item.unhold();else item.hold();});Ui.button(this,other,t("Raccrocher","End call"),item::disconnect);}}
         LinearLayout footer=Ui.column(this);footer.setPadding(Ui.dp(this,16),Ui.dp(this,8),Ui.dp(this,16),Ui.dp(this,12));frame.addView(footer);
         if(ring){CallDesign.primary(this,footer,CallDesign.ANSWER,t("Répondre","Answer"),Ui.GREEN,()->{if(current(c))c.answer(VideoProfile.STATE_AUDIO_ONLY);});CallDesign.primary(this,footer,CallDesign.END,t("Refuser","Decline"),Ui.RED,()->{if(current(c))c.reject(false,null);});}
-        else CallDesign.primary(this,footer,CallDesign.END,t("Raccrocher","End call"),Ui.RED,()->{if(current(c)){stopRecording();c.disconnect();}});
+        else CallDesign.primary(this,footer,CallDesign.END,t("Raccrocher","End call"),Ui.RED,()->{if(current(c)){closeSounds();stopRecording();c.disconnect();}});
     }
     void confirmRecording(Call c){
         if(!Recorder.supported(this))return;
