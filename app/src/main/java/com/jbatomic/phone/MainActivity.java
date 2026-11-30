@@ -45,27 +45,50 @@ public class MainActivity extends Activity {
     }
     void chooseLine(){
         String n=number.getText().toString().trim();if(n.isEmpty())return;
-        if(!allowed(Manifest.permission.CALL_PHONE)||!allowed(Manifest.permission.READ_PHONE_STATE)){requestPermissions(new String[]{Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE},13);return;}
+        if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE},13);
+            return;
+        }
         try{
             List<PhoneAccountHandle> accounts=telecom().getCallCapablePhoneAccounts();
             if(accounts.size()<2){place(n,accounts.isEmpty()?null:accounts.get(0));return;}
             String[] labels=new String[accounts.size()+1];labels[0]=t("Ligne par défaut du système","System default line");
             for(int i=0;i<accounts.size();i++){PhoneAccount a=telecom().getPhoneAccount(accounts.get(i));labels[i+1]=a==null||a.getLabel()==null?"SIM / eSIM "+(i+1):a.getLabel().toString();}
             new AlertDialog.Builder(this).setTitle(t("Choisir la ligne","Choose line")).setItems(labels,(d,i)->place(n,i==0?null:accounts.get(i-1))).show();
-        }catch(RuntimeException e){Ui.toast(this,t("Impossible de lire les lignes","Unable to read call accounts"));}
+        }catch(SecurityException e){Ui.toast(this,t("Autorisation de lecture des lignes refusée. Vérifiez les paramètres Android.","Call-account permission denied. Check Android settings."));}
+        catch(RuntimeException e){Ui.toast(this,t("Impossible de lire les lignes","Unable to read call accounts"));}
     }
-    void place(String n,PhoneAccountHandle h){try{Bundle b=new Bundle();if(h!=null)b.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,h);telecom().placeCall(Uri.fromParts("tel",n,null),b);}catch(RuntimeException e){Ui.toast(this,t("Appel impossible","Could not place call"));}}
+    void place(String n,PhoneAccountHandle h){
+        // Permissions may change while the SIM selection dialog is visible.
+        if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.CALL_PHONE},13);
+            return;
+        }
+        try{
+            Bundle b=new Bundle();
+            if(h!=null)b.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,h);
+            telecom().placeCall(Uri.fromParts("tel",n,null),b);
+        }catch(SecurityException e){
+            Ui.toast(this,t("Autorisation d'appel refusée.","Call permission denied."));
+        }catch(RuntimeException e){
+            Ui.toast(this,t("Appel impossible","Could not place call"));
+        }
+    }
     void showRecords(boolean history){
         String perm=history?Manifest.permission.READ_CALL_LOG:Manifest.permission.READ_CONTACTS;
         if(history&&!role(RoleManager.ROLE_DIALER)){Ui.toast(this,t("Historique réservé au téléphone par défaut","Recents require default phone role"));return;}
-        if(!allowed(perm)){requestPermissions(new String[]{perm},14);return;}
+        if((history && checkSelfPermission(Manifest.permission.READ_CALL_LOG)!=PackageManager.PERMISSION_GRANTED)
+            || (!history && checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)){
+            requestPermissions(new String[]{perm},14);return;
+        }
         root=Ui.root(this);Ui.title(this,root,history?t("Historique","Recents"):t("Contacts","Contacts"));Ui.button(this,root,t("Retour","Back"),this::home);
         Uri uri=history?CallLog.Calls.CONTENT_URI:ContactsContract.CommonDataKinds.Phone.CONTENT_URI;
         String name=history?CallLog.Calls.CACHED_NAME:ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME;
         String num=history?CallLog.Calls.NUMBER:ContactsContract.CommonDataKinds.Phone.NUMBER;
         try(Cursor c=getContentResolver().query(uri,new String[]{name,num},null,null,history?CallLog.Calls.DATE+" DESC":name+" ASC")){
             int count=0;while(c!=null&&c.moveToNext()&&count++<150){String label=c.getString(0),n=c.getString(1);if(n==null)continue;Ui.button(this,root,(label==null||label.isEmpty()?"":label+" · ")+n,()->{home();number.setText(n);});}
-        }catch(RuntimeException e){Ui.label(this,root,t("Accès indisponible","Access unavailable"),16);}
+        }catch(SecurityException e){Ui.label(this,root,t("Autorisation refusée","Permission denied"),16);}
+        catch(RuntimeException e){Ui.label(this,root,t("Accès indisponible","Access unavailable"),16);}
     }
     void shield(){
         root=Ui.root(this);Ui.title(this,root,"ATOMIC Shield");SharedPreferences p=getSharedPreferences("shield",MODE_PRIVATE);
