@@ -23,6 +23,11 @@ jobs:
         run: bash scripts/test-shield.sh
       - name: Build and lint
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Print Android lint report on failure
+        if: failure()
+        shell: bash
+        run: |
+          find app/build -type f -name 'lint-results-debug.txt' -print -exec cat {} \; 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         with:
           name: atomic-phone-alpha-debug
