@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.3.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
+**0.3.1-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend or automatic updates yet. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI (no third-party runtime dependencies).
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -13,6 +13,9 @@ Advanced Android dialer with local spam protection, multi-SIM and eSIM support, 
 
 ## Build
 JDK 17, Android SDK 35, Gradle 8.9: `gradle :app:assembleDebug :app:lintDebug`. Run the pure Java Shield and T9 tests with `bash scripts/test-shield.sh`. The manual GitHub Actions workflow uses a standard Linux runner and produces a debug APK artifact for 3 days. No automated paid services or deployment.
+
+## Restricted settings on Android 15+
+When Android denies the default phone or screening role for a sideloaded test APK, the setup assistant stays on that step and offers App info, retry and skip. Android requires the user's own confirmation in App info when restricted settings are available. No system protections are disabled or bypassed.
 
 ## Test checklist
 Keep the original dialer available and only change the default on a non-critical test device. Check dialer and screening roles independently; notifications and full-screen permission on Android 14+; incoming locked/unlocked, outgoing, reject/hang up, simultaneous calls, mute, speaker, DTMF, Bluetooth, emergency routing (do not call emergency numbers merely to test), SIM/eSIM selection, unknown caller and blocked prefixes. Restore original default after testing. Test recorder consent/compatibility separately once implemented.
