@@ -73,13 +73,27 @@ final class Advanced {
         TextView status=Ui.label(a,s.body,t("Choisissez un son","Choose a sound"),13);
         final Playback playback=new Playback(a,status);
         final PrivilegedSound.Session injection=inCall?new PrivilegedSound.Session(a,status):null;
-        if(inCall)status.setText(PrivilegedSound.status());
+        if(inCall){
+            status.setText(PrivilegedSound.MODES[injection.mode]+" • "+PrivilegedSound.status());
+            status.setTextIsSelectable(true);
+            CallDesign.primary(a,s.body,CallDesign.SLIDERS,t("Moteur / fréquence","Engine / sample rate"),Ui.PANEL,()->{
+                injection.stop();
+                new android.app.AlertDialog.Builder(a).setTitle(t("Moteur audio privilégié","Privileged audio engine"))
+                    .setSingleChoiceItems(PrivilegedSound.MODES,injection.mode,(d,w)->{injection.setMode(w);d.dismiss();})
+                    .setNegativeButton(t("Annuler","Cancel"),null).show();
+            });
+            Ui.button(a,s.body,t("Copier le diagnostic","Copy diagnostic"),()->{
+                String report=android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+" • Android "+android.os.Build.VERSION.RELEASE+"\n"+status.getText();
+                a.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Soundboard",report));
+                Ui.toast(a,t("Diagnostic copié","Diagnostic copied"));
+            });
+        }
         String[] names={t("Bip court","Short beep"),t("Double bip","Double beep"),t("Confirmation","Confirmation"),t("Signal bref","Short signal")};
         for(int i=0;i<names.length;i++){
             final int index=i;
             CallDesign.primary(a,s.body,CallDesign.MUSIC,names[i],Ui.PANEL,()->{
                 try{File wav=new File(a.getCacheDir(),"atomic_effect_v1_"+index+".wav");if(!wav.isFile()||wav.length()<44){try(OutputStream out=new FileOutputStream(wav)){out.write(SoundWave.effect(index));}}if(inCall)injection.play(wav,names[index]);else playback.play(wav,names[index]);}
-                catch(Exception e){playback.fail();}
+                catch(Exception e){if(inCall)status.setText(t("Impossible de préparer le son","Could not prepare sound"));else playback.fail();}
             });
         }
         File[] files=sounds(a);

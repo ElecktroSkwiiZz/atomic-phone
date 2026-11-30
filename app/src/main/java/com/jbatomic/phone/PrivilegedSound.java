@@ -45,6 +45,7 @@ final class PrivilegedSound {
             .setMessage(status()+"\n\n"+t("Sans root : démarrez Shizuku par débogage sans fil puis autorisez ATOMIC Phone.\nAvec root : démarrez Shizuku en root ou utilisez Sui (Magisk).\nLe son est injecté uniquement pendant un appel actif. Test réel requis.","Without root: start Shizuku using wireless debugging and authorize ATOMIC Phone.\nWith root: start Shizuku as root or use Sui (Magisk).\nSound is injected only in active calls. Real-world test required."))
             .setPositiveButton("OK",null).show();
     }
+    static final String[] MODES={"Direct 16 kHz","Direct 8 kHz","Direct 48 kHz","PSTN 16 kHz"};
     private static final AtomicInteger TOKENS=new AtomicInteger();
     static final class Session {
         final Activity a;final TextView status;
@@ -52,7 +53,7 @@ final class PrivilegedSound {
         final ExecutorService worker=Executors.newSingleThreadExecutor();
         final Shizuku.UserServiceArgs args;
         volatile IUplink remote;volatile int generation;volatile boolean closed;
-        boolean bound;File queued;String title;
+        boolean bound;File queued;String title;int mode;
         final ServiceConnection connection=new ServiceConnection(){
             @Override public void onServiceConnected(ComponentName n,IBinder b){
                 if(closed)return;
@@ -64,8 +65,10 @@ final class PrivilegedSound {
         };
         Session(Activity a,TextView status){
             this.a=a;this.status=status;
-            args=new Shizuku.UserServiceArgs(new ComponentName(a,UplinkService.class)).processNameSuffix("uplink").daemon(false).version(12).tag("atomic-uplink");
+            mode=Math.max(0,Math.min(MODES.length-1,a.getSharedPreferences("sound_engine",0).getInt("mode",0)));
+            args=new Shizuku.UserServiceArgs(new ComponentName(a,UplinkService.class)).processNameSuffix("uplink").daemon(false).version(18).tag("atomic-uplink");
         }
+        void setMode(int index){stop();mode=index;a.getSharedPreferences("sound_engine",0).edit().putInt("mode",index).apply();status.setText(MODES[mode]+" • "+PrivilegedSound.status());}
         void lost(){remote=null;queued=null;generation=TOKENS.incrementAndGet();if(!closed)status.setText(t("Service audio déconnecté","Audio service disconnected"));}
         void play(File file,String name){
             if(closed)return;
@@ -83,14 +86,15 @@ final class PrivilegedSound {
         }
         void launch(){
             final File file=queued;final String name=title;final IUplink service=remote;final int id=generation;
+            final boolean direct=mode!=3;final int rateOut=mode==1?8000:mode==2?48000:16000;final String engine=MODES[mode];
             queued=null;if(file==null||service==null||closed)return;
             worker.execute(()->{
                 try{
                     decode(file,new Sink(){
                         PcmTelephone pcmFormat;
                         public void open(int rate,int channels)throws Exception{
-                            check(id);pcmFormat=new PcmTelephone(rate,channels);service.open(id,16000,1);check(id);
-                            update(id,t("Injection en cours : ","Injecting: ")+name);
+                            check(id);pcmFormat=new PcmTelephone(rate,channels,rateOut);service.open(id,rateOut,1,direct);check(id);
+                            update(id,engine+" • "+t("Injection en cours : ","Injecting: ")+name);
                         }
                         public void write(byte[] pcm)throws Exception{
                             pcm=pcmFormat.convert(pcm);
@@ -109,8 +113,7 @@ final class PrivilegedSound {
                 }catch(Exception e){
                     String error=String.valueOf(e.getMessage());
                     android.util.Log.w("AtomicSoundboard","Privileged injection failed",e);
-                    if(error.contains("ERROR_DEAD_OBJECT"))update(id,t("Injection refusée (-6). Piste recréée si possible ; incompatibilité audio probable. ","Injection rejected (-6). Track recreated if possible; probable audio incompatibility. ")+PrivilegedSound.status());
-                    else update(id,t("Échec : ","Failed: ")+error);
+                    update(id,engine+" • "+t("Échec : ","Failed: ")+error+" • "+PrivilegedSound.status());
                 }
                 finally{try{service.stop(id);}catch(Exception ignored){}}
             });
