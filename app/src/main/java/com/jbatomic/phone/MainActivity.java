@@ -363,6 +363,9 @@ public class MainActivity extends Activity {
         shieldStat(stats,p.getInt("count",0),t("Bloqués","Blocked"));shieldStat(stats,p.getInt("silenced_count",0),t("Silencieux","Silenced"));
         switchRow(state,t("Activer la protection","Enable protection"),granted?t("Appliquer les règles choisies","Apply selected rules"):t("Rôle Android nécessaire","Android role required"),enabled,on->{p.edit().putBoolean("enabled",on).apply();if(on&&!granted)requestRole(RoleManager.ROLE_CALL_SCREENING);shield();});
         if(!granted)settingRow(state,CallDesign.SHIELD,t("Autoriser le filtrage Android","Authorize Android screening"),t("Configuration requise","Setup required"),()->requestRole(RoleManager.ROLE_CALL_SCREENING));
+        LinearLayout identification=section(t("IDENTIFICATION DES APPELS","CALLER IDENTIFICATION"));
+        Ui.caption(this,identification,t("Les avertissements apparaissent même si le filtrage est inactif. Les préfixes ne prouvent pas une arnaque ; les signalements restent personnels.","Warnings appear even when screening is disabled. Prefixes do not prove fraud; reports are personal."));
+        settingRow(identification,CallDesign.INFO,t("Mes signalements","My reports"),CallerBadge.reports(this).getAll().size()+" "+t("numéros","numbers"),this::reportSettings);
         LinearLayout protection=section(t("RÈGLES AUTOMATIQUES","AUTOMATIC RULES"));
         switchRow(protection,t("Préfixes automatisés français","French automated prefixes"),t("Plages ARCEP • appels légitimes possibles","ARCEP ranges • legitimate calls possible"),p.getBoolean("prefixes",false),on->{p.edit().putBoolean("prefixes",on).apply();});
         boolean silence=p.getBoolean("auto_silence",true);
@@ -379,6 +382,23 @@ public class MainActivity extends Activity {
         Ui.caption(this,audit,reason.isEmpty()?t("Aucune intervention enregistrée","No intervention recorded"):shieldReason(reason)+" • "+java.text.DateFormat.getDateTimeInstance().format(new Date(p.getLong("last_time",0))));
         settingRow(audit,CallDesign.INFO,t("Voir les appels bloqués / refusés","View blocked / rejected calls"),"",()->{historyFilter=4;showRecords(true);});
         Ui.caption(this,root,t("Android ne transmet pas les appels masqués à ce service. Aucun numéro ni contact envoyé vers un serveur.","Android does not deliver withheld calls to this service. No numbers or contacts sent to a server."));
+    }
+    void reportSettings(){
+        page(3,t("Mes signalements","My reports"));
+        Ui.caption(this,root,t("Signalements personnels, sans partage et sans blocage automatique.","Personal reports, no sharing or automatic blocking."));
+        Ui.button(this,root,t("Signaler un numéro","Report a number"),()->{
+            EditText input=new EditText(this);input.setSingleLine();input.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+            new AlertDialog.Builder(this).setTitle(t("Numéro de téléphone","Phone number")).setView(input).setPositiveButton(t("Continuer","Continue"),(d,w)->CallerBadge.report(this,input.getText().toString(),this::reportSettings)).setNegativeButton(t("Annuler","Cancel"),null).show();
+        });
+        LinearLayout group=section(t("NUMÉROS SIGNALÉS","REPORTED NUMBERS"));
+        Map<String,?> all=CallerBadge.reports(this).getAll();
+        if(all.isEmpty())Ui.caption(this,group,t("Aucun signalement","No reports"));
+        for(String n:new TreeSet<>(all.keySet())){
+            String value=String.valueOf(all.get(n));
+            String label="scam".equals(value)?t("Arnaque suspectée","Suspected scam"):"marketing".equals(value)?t("Démarchage","Telemarketing"):t("Spam","Spam");
+            settingRow(group,CallDesign.SHIELD,n,label,()->CallerBadge.report(this,n,this::reportSettings));
+        }
+        Ui.button(this,root,t("Retour à Shield","Back to Shield"),this::shield);
     }
     void shieldStat(LinearLayout row,int count,String label){
         LinearLayout box=Ui.column(this);box.setGravity(android.view.Gravity.CENTER);box.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,6));row.addView(box,new LinearLayout.LayoutParams(0,-2,1));
@@ -416,8 +436,8 @@ public class MainActivity extends Activity {
     }
     void numberActions(String raw,boolean history){
         String n=ShieldRules.normalize(raw);SharedPreferences p=getSharedPreferences("favorites",MODE_PRIVATE);boolean favorite=p.getStringSet("numbers",Collections.emptySet()).contains(n);
-        String[] options={favorite?t("Retirer des favoris","Remove favorite"):t("Ajouter aux favoris","Add favorite"),t("Bloquer ce numéro","Block number"),t("Marquer comme fiable","Trust number"),t("Copier le numéro","Copy number"),t("Créer un rappel d’appel","Create call reminder")};
-        new AlertDialog.Builder(this).setTitle(raw).setItems(options,(d,i)->{if(i==0){if(n.length()<7)return;Set<String> set=new HashSet<>(p.getStringSet("numbers",Collections.emptySet()));if(favorite)set.remove(n);else set.add(n);p.edit().putStringSet("numbers",set).apply();showRecords(history);}else if(i==1){new AlertDialog.Builder(this).setMessage(t("Bloquer les futurs appels de ce numéro ?","Block future calls from this number?")).setPositiveButton("OK",(x,y)->{if(setNumberRule(raw,"blocked","trusted"))Ui.toast(this,t("Numéro bloqué dans Shield","Number added to Shield"));}).setNegativeButton(t("Annuler","Cancel"),null).show();}else if(i==2){if(setNumberRule(raw,"trusted","blocked"))Ui.toast(this,t("Numéro fiable","Trusted number"));}else if(i==3){getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(t("Numéro","Number"),raw));}else{try{startActivity(new Intent(Intent.ACTION_INSERT,android.provider.CalendarContract.Events.CONTENT_URI).putExtra(android.provider.CalendarContract.Events.TITLE,t("Rappeler ","Call back ")+raw));}catch(RuntimeException e){Ui.toast(this,t("Calendrier indisponible","Calendar unavailable"));}}}).show();
+        String[] options={favorite?t("Retirer des favoris","Remove favorite"):t("Ajouter aux favoris","Add favorite"),t("Bloquer ce numéro","Block number"),t("Marquer comme fiable","Trust number"),t("Copier le numéro","Copy number"),t("Créer un rappel d’appel","Create call reminder"),t("Signaler / catégoriser le numéro","Report / categorize number")};
+        new AlertDialog.Builder(this).setTitle(raw).setItems(options,(d,i)->{if(i==0){if(n.length()<7)return;Set<String> set=new HashSet<>(p.getStringSet("numbers",Collections.emptySet()));if(favorite)set.remove(n);else set.add(n);p.edit().putStringSet("numbers",set).apply();showRecords(history);}else if(i==1){new AlertDialog.Builder(this).setMessage(t("Bloquer les futurs appels de ce numéro ?","Block future calls from this number?")).setPositiveButton("OK",(x,y)->{if(setNumberRule(raw,"blocked","trusted"))Ui.toast(this,t("Numéro bloqué dans Shield","Number added to Shield"));}).setNegativeButton(t("Annuler","Cancel"),null).show();}else if(i==2){if(setNumberRule(raw,"trusted","blocked"))Ui.toast(this,t("Numéro fiable","Trusted number"));}else if(i==3){getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(t("Numéro","Number"),raw));}else if(i==5){CallerBadge.report(this,raw,()->showRecords(history));}else{try{startActivity(new Intent(Intent.ACTION_INSERT,android.provider.CalendarContract.Events.CONTENT_URI).putExtra(android.provider.CalendarContract.Events.TITLE,t("Rappeler ","Call back ")+raw));}catch(RuntimeException e){Ui.toast(this,t("Calendrier indisponible","Calendar unavailable"));}}}).show();
     }
     @Override public void onBackPressed(){if(setupMode){if(!waiting)advanceSetup();}else if(tab!=0)home();else super.onBackPressed();}
 }

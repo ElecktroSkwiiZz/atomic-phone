@@ -27,10 +27,13 @@ public class AtomicInCallService extends InCallService {
     String callerLabel(Call c){
         android.net.Uri uri=c.getDetails().getHandle();
         String n=uri!=null&&"tel".equals(uri.getScheme())?uri.getSchemeSpecificPart():null;
+        if(c.getDetails().getHandlePresentation()!=TelecomManager.PRESENTATION_ALLOWED)n=null;
         String publicName=Advanced.lookup(this,n);
         if(publicName!=null)return publicName+" • "+Ui.t("numéro répertorié","listed number");
         CharSequence display=c.getDetails().getCallerDisplayName();
-        return display!=null&&display.length()>0?display.toString():n==null?Ui.t("Numéro inconnu","Unknown number"):n;
+        String name=display!=null&&display.length()>0?display.toString():n==null?Ui.t("Numéro inconnu","Unknown number"):n;
+        String warning=CallerBadge.notification(this,c);
+        return warning.isEmpty()?name:name+" • "+warning;
     }
     void missed(Call c){
         if(!canNotify(this))return;

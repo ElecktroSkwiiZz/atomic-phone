@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.8.1-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
+**0.8.2-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI; optional privileged soundboard uses Shizuku API/provider.
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -60,3 +60,6 @@ Keep the original dialer available and only change the default on a non-critical
 ## 0.8.1 alpha
 - Recents displays the SIM/eSIM icon, logical slot number and account label when Android can resolve the recorded PhoneAccountHandle. Android 11+ subscription metadata is used after checking READ_PHONE_STATE. On older/restricted firmware, display only the verified account label, or omit unavailable metadata; no guessing from subscription IDs or account order. Old calls may refer to a removed SIM; current slot assignment is not a historical snapshot. Same-number calls from distinct accounts remain separate. Verify both SIMs and eSIM on real hardware.
 - Automatically start the existing signed release workflow on main when app/build.gradle.kts changes (version bump); skip already published tags, keep manual trigger and all tests/signature checks. Restrict release job to public repositories and standard Ubuntu runners. Preview remains manual, no additional build triggered by docs-only commits.
+
+## 0.8.2 alpha
+- Color-coded caller identification on incoming/outgoing call screens, secondary calls, notifications and Recents. Automated numbering prefixes are possible telemarketing, not proof of fraud. Public-directory and personal allow/block list labels, custom prefix warnings, and personal reports (marketing, suspected scam, spam). Reports can be created or removed from Recents, contact number actions and Shield > My reports; they do not enable blocking automatically. No public reputation feed, network lookup or shared reports. Warnings independent of screening master switch. Caller ID can be spoofed. Device UI validation required.

@@ -126,7 +126,9 @@ final class RecentCallsView {
     }
     private void details(RecentCalls.Group group){
         RecentCalls.Entry e=group.first();CallDesign.Sheet s=new CallDesign.Sheet(a,display(e),e.dialable()?e.number:t("Numéro non disponible","Number unavailable"));
+        CallerBadge.render(a,s.body,e.number);
         if(e.dialable()){
+            if(CallerBadge.reportable(e.number))Ui.button(a,s.body,t("Signaler ce numéro","Report this number"),()->{s.dialog.dismiss();CallerBadge.report(a,e.number,this::update);});
             CallDesign.primary(a,s.body,CallDesign.EAR,t("Rappeler","Call back"),Ui.GREEN,()->{s.dialog.dismiss();a.recallRecent(e.number);});
             Ui.button(a,s.body,t("Envoyer un SMS","Send SMS"),()->{s.dialog.dismiss();try{a.startActivity(new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",e.number,null)));}catch(RuntimeException ex){Ui.toast(a,t("Application SMS indisponible","SMS app unavailable"));}});
             Ui.button(a,s.body,t("Ajouter aux contacts","Add to contacts"),()->{s.dialog.dismiss();try{a.startActivity(new Intent(Intent.ACTION_INSERT_OR_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE,e.number));}catch(RuntimeException ex){Ui.toast(a,t("Contacts indisponibles","Contacts unavailable"));}});
@@ -162,7 +164,7 @@ final class RecentCallsView {
     }
     private final class HistoryRow extends LinearLayout{
         final LinearLayout line,avatar,info,meta,callButton,lineBadge;
-        final TextView title,number,summary,clock,initial,simLabel;
+        final TextView title,number,summary,clock,initial,simLabel,reputation;
         final View simIcon;
         View typeIcon;
         RecentCalls.Group group;
@@ -175,6 +177,7 @@ final class RecentCallsView {
             title=Ui.text(a,"",15,Ui.foreground(Ui.PANEL),true);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);info.addView(title);
             number=Ui.text(a,"",12,secondary(Ui.PANEL),false);number.setSingleLine(true);number.setEllipsize(TextUtils.TruncateAt.END);info.addView(number);
             meta=Ui.row(a);info.addView(meta);summary=Ui.text(a,"",12,secondary(Ui.PANEL),false);summary.setMaxLines(2);meta.addView(summary,new LayoutParams(0,-2,1));
+            reputation=Ui.text(a,"",11,secondary(Ui.PANEL),true);reputation.setMaxLines(2);info.addView(reputation,new LayoutParams(-1,-2));
             lineBadge=Ui.row(a);info.addView(lineBadge,new LayoutParams(-1,-2));
             simIcon=CallDesign.icon(a,CallDesign.SIM,secondary(Ui.PANEL));lineBadge.addView(simIcon,new LayoutParams(dp(14),dp(14)));
             simLabel=Ui.text(a,"",11,secondary(Ui.PANEL),true);simLabel.setPadding(dp(4),0,0,0);simLabel.setSingleLine(true);simLabel.setEllipsize(TextUtils.TruncateAt.END);lineBadge.addView(simLabel,new LayoutParams(0,-2,1));
@@ -195,6 +198,11 @@ final class RecentCallsView {
             if(typeIcon!=null)meta.removeView(typeIcon);typeIcon=CallDesign.icon(a,symbol(e.type),color);
             LinearLayout.LayoutParams ip=new LayoutParams(dp(16),dp(16));ip.rightMargin=dp(4);meta.addView(typeIcon,0,ip);
             summary.setTextColor(color);summary.setText(direction(e.type)+(g.calls.size()>1?" • "+g.calls.size()+" "+t("appels","calls"):e.duration>0?" • "+duration(e.duration):"")+(e.publicNumber?" • "+t("Public","Public"):""));
+            CallerReputation.Kind kind=CallerBadge.kind(a,e.number);
+            reputation.setVisibility(kind==CallerReputation.Kind.NONE||kind==CallerReputation.Kind.PUBLIC?View.GONE:View.VISIBLE);
+            reputation.setText(CallerBadge.label(kind));
+            int alert=android.graphics.Color.luminance(Ui.PANEL)>.42?CallerBadge.color(kind):kind==CallerReputation.Kind.TRUSTED?0xff53dcb0:kind==CallerReputation.Kind.REPORTED_SCAM||kind==CallerReputation.Kind.REPORTED_SPAM||kind==CallerReputation.Kind.BLOCKED?0xffff8794:0xffffcc80;
+            reputation.setTextColor(alert);
             HistoryLine source=lines.get(e.account);
             lineBadge.setVisibility(source==null?View.GONE:View.VISIBLE);
             if(source!=null){
