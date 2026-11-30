@@ -70,7 +70,14 @@ jobs:
           test -x "$signer"
           cp app/build/outputs/apk/release/app-release.apk atomic-phone.apk
           "$signer" verify --verbose --print-certs atomic-phone.apk | tee verify.txt
-          grep -Fxi "Signer #1 certificate SHA-256 digest: dd22720ea6597ae1d7f259b3c99ded2f83063f460a1e93b01d5be23abe8a39e7" verify.txt
+          expected="dd22720ea6597ae1d7f259b3c99ded2f83063f460a1e93b01d5be23abe8a39e7"
+          # apksigner output differs between build-tools versions.
+          grep -Fx "Number of signers: 1" verify.txt
+          actual=$(sed -nE 's/^(Signer #1|V[123](\.[0-9]+)? Signer( #[0-9]+)?):? certificate SHA-256 digest: ([[:xdigit:]]{64})$/\4/p' verify.txt | tr '[:upper:]' '[:lower:]' | sort -u)
+          if [[ "$actual" != "$expected" ]]; then
+            echo "APK signer fingerprint missing or does not match the official certificate."
+            exit 1
+          fi
           sha256sum atomic-phone.apk > atomic-phone.apk.sha256
       - name: Publish signed prerelease
         env:
