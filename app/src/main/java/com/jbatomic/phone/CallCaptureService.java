@@ -34,7 +34,7 @@ public final class CallCaptureService extends ICallCapture.Stub {
             @Override public AttributionSource getAttributionSource(){return new AttributionSource.Builder(2000).setPackageName("com.android.shell").build();}
         };
     }
-    @Override public synchronized int open(int id){
+    @Override public synchronized int open(int id,boolean remoteOnly){
         authorize();long identity=Binder.clearCallingIdentity();
         try{
             release();
@@ -43,6 +43,8 @@ public final class CallCaptureService extends ICallCapture.Stub {
             if(uid!=0&&uid!=2000)throw new SecurityException("Root or shell required");
             if(uid!=0&&context.checkPermission("android.permission.CAPTURE_AUDIO_OUTPUT",android.os.Process.myPid(),uid)!=PackageManager.PERMISSION_GRANTED)
                 throw new SecurityException("Shell lacks CAPTURE_AUDIO_OUTPUT");
+            final int source=remoteOnly?MediaRecorder.AudioSource.VOICE_DOWNLINK:MediaRecorder.AudioSource.VOICE_CALL;
+            final String sourceName=remoteOnly?"VOICE_DOWNLINK":"VOICE_CALL";
             String error="";
             for(int hz:new int[]{16000,8000,48000}){
                 if(!active())break;
@@ -51,17 +53,17 @@ public final class CallCaptureService extends ICallCapture.Stub {
                     if(min<=0)throw new IllegalStateException("Unsupported buffer");
                     AudioFormat format=new AudioFormat.Builder().setSampleRate(hz).setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build();
                     // Permission belongs to the shell/root process, never to the ordinary APK.
-                    AudioRecord.Builder b=new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_CALL).setAudioFormat(format).setBufferSizeInBytes(Math.max(min,hz));
+                    AudioRecord.Builder b=new AudioRecord.Builder().setAudioSource(source).setAudioFormat(format).setBufferSizeInBytes(Math.max(min,hz));
                     AudioRecord.Builder.class.getMethod("setContext",Context.class).invoke(b,attributedContext());
                     record=b.build();
-                    if(record.getState()!=AudioRecord.STATE_INITIALIZED||record.getAudioSource()!=MediaRecorder.AudioSource.VOICE_CALL)throw new IllegalStateException("VOICE_CALL source unavailable");
+                    if(record.getState()!=AudioRecord.STATE_INITIALIZED||record.getAudioSource()!=source)throw new IllegalStateException(sourceName+" source unavailable");
                     if(!active())throw new IllegalStateException("Call ended");
                     record.startRecording();
                     if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("Capture did not start");
                     token=id;rate=hz;touched=SystemClock.elapsedRealtime();return rate;
                 }catch(Exception e){release();Throwable cause=e instanceof java.lang.reflect.InvocationTargetException&&e.getCause()!=null?e.getCause():e;error=hz+" Hz: "+cause.getClass().getSimpleName()+": "+cause.getMessage();}
             }
-            throw new IllegalStateException("VOICE_CALL refused: "+error);
+            throw new IllegalStateException(sourceName+" refused: "+error);
         }finally{Binder.restoreCallingIdentity(identity);}
     }
     @Override public synchronized byte[] pull(int id){

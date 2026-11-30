@@ -9,6 +9,7 @@ import java.util.*;
 public class CallActivity extends Activity {
     final Runnable listener=this::render;
     final Recorder recorder=new Recorder(); final PrivilegedRecorder privilegedRecorder=new PrivilegedRecorder(this); Call recordingCall;
+    boolean remoteOnlyRecording;
     boolean recording(){return recorder.running()||privilegedRecorder.running();}
     android.app.Dialog picker; Call pickerCall; int pickerRoute=-1; boolean foreground=false; android.app.Dialog soundDialog; Call soundCall;
     final android.os.Handler toneHandler=new android.os.Handler(android.os.Looper.getMainLooper()); Call toneCall;
@@ -159,7 +160,7 @@ public class CallActivity extends Activity {
         for(Call item:new ArrayList<>(s.calls)){if(item==c||item.getState()==Call.STATE_DISCONNECTED)continue;LinearLayout other=Ui.card(this,root);Ui.label(this,other,name(item),17);Ui.caption(this,other,state(item));CallerBadge.render(this,other,CallerBadge.raw(item));if(item.getState()==Call.STATE_RINGING){Ui.button(this,other,t("Répondre","Answer"),()->item.answer(VideoProfile.STATE_AUDIO_ONLY));Ui.button(this,other,t("Refuser","Decline"),()->item.reject(false,null));}else{if(item.getDetails().can(Call.Details.CAPABILITY_HOLD)||item.getState()==Call.STATE_HOLDING)Ui.button(this,other,item.getState()==Call.STATE_HOLDING?t("Reprendre","Resume"):t("Attente","Hold"),()->{if(item.getState()==Call.STATE_HOLDING)item.unhold();else item.hold();});Ui.button(this,other,t("Raccrocher","End call"),item::disconnect);}}
         LinearLayout footer=Ui.column(this);footer.setPadding(Ui.dp(this,16),Ui.dp(this,8),Ui.dp(this,16),Ui.dp(this,12));frame.addView(footer);
         if(recording()||privilegedRecorder.busy()){
-            TextView warning=Ui.text(this,recording()?t("● REC — Capture active / préparation","● REC — Capturing / preparing"):t("REC — Arrêt en cours","REC — Stopping"),16,0xffffffff,true);warning.setBackground(Ui.shape(this,0xffa82035,12));warning.setPadding(Ui.dp(this,12),Ui.dp(this,8),Ui.dp(this,12),Ui.dp(this,8));footer.addView(warning);
+            TextView warning=Ui.text(this,recording()?(remoteOnlyRecording?t("● REC — Interlocuteur uniquement","● REC — Remote party only"):t("● REC — Les deux voix","● REC — Both voices")):t("REC — Arrêt en cours","REC — Stopping"),16,0xffffffff,true);warning.setBackground(Ui.shape(this,0xffa82035,12));warning.setPadding(Ui.dp(this,12),Ui.dp(this,8),Ui.dp(this,12),Ui.dp(this,8));footer.addView(warning);
             if(recording())CallDesign.primary(this,footer,CallDesign.RECORD,t("Arrêter REC","Stop REC"),0xffa82035,()->{stopRecording();render();});
         }
         if(ring){CallDesign.primary(this,footer,CallDesign.ANSWER,t("Répondre","Answer"),Ui.GREEN,()->{if(current(c))c.answer(VideoProfile.STATE_AUDIO_ONLY);});CallDesign.primary(this,footer,CallDesign.END,t("Refuser","Decline"),Ui.RED,()->{if(current(c))c.reject(false,null);});}
@@ -170,22 +171,31 @@ public class CallActivity extends Activity {
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},71);return;
         }
+        final boolean shizuku=PrivilegedRecorder.ready();
+        String[] modes=shizuku?new String[]{t("Les deux voix","Both voices"),t("Interlocuteur uniquement (expérimental)","Remote party only (experimental)")}:new String[]{t("Les deux voix","Both voices")};
+        final int[] choice={0};
+        new android.app.AlertDialog.Builder(this).setTitle(t("Choisir les voix à enregistrer","Choose voices to record"))
+            .setSingleChoiceItems(modes,0,(d,w)->choice[0]=w)
+            .setNegativeButton(t("Annuler","Cancel"),null)
+            .setPositiveButton(t("Continuer","Continue"),(d,w)->consentRecording(c,choice[0]==1)).show();
+    }
+    void consentRecording(Call c,boolean remoteOnly){
+        if(!current(c)||!soundAllowed(c))return;
         new android.app.AlertDialog.Builder(this).setTitle(t("Enregistrer la conversation ?","Record this call?"))
-            .setMessage(t("Informez votre interlocuteur et obtenez son consentement avant de continuer. Le fichier reste sur cet appareil. La capture s’arrête si l’écran d’appel est quitté ou si l’appel change.","Inform the other party and obtain consent before continuing. The file stays on this device. Recording stops when leaving this screen or when the call changes."))
+            .setMessage((remoteOnly?t("Mode : interlocuteur uniquement. Vérifiez le résultat : le firmware peut mélanger les voix.","Mode: remote party only. Verify the result: firmware may mix voices."):t("Mode : les deux voix.","Mode: both voices."))+"\n\n"+t("Informez votre interlocuteur et obtenez son consentement avant de continuer. Le fichier reste sur cet appareil sauf export volontaire. La capture s’arrête si l’écran d’appel est quitté ou si l’appel change.","Inform the other party and obtain consent before continuing. The file stays on this device unless explicitly exported. Capture stops when leaving this screen or when the call changes."))
             .setNegativeButton(t("Annuler","Cancel"),null).setPositiveButton(t("Consentement obtenu — REC","Consent obtained — REC"),(d,w)->{
                 AtomicInCallService s=AtomicInCallService.instance;
                 if(s==null||s.current()!=c||s.calls.size()!=1||c.getState()!=Call.STATE_ACTIVE||!foreground||isFinishing()||isDestroyed())return;
                 if(!soundAllowed(c)||recording()||privilegedRecorder.busy())return;
-                closeSounds();recordingCall=c;
+                if(remoteOnly&&!PrivilegedRecorder.ready()){Ui.toast(this,t("Shizuku indisponible","Shizuku unavailable"));return;}
+                closeSounds();recordingCall=c;remoteOnlyRecording=remoteOnly;
                 if(PrivilegedRecorder.ready()){
-                    // Display the fixed consented REC indicator before the helper can capture.
-                    // bindUserService connects asynchronously, after this UI update.
-                    boolean started=privilegedRecorder.start((saved,error)->{
+                    boolean started=privilegedRecorder.start(remoteOnly,(saved,error)->{
                         recordingCall=null;
-                        if(!isDestroyed()){Ui.toast(this,saved?t("Enregistrement conservé • vérifiez les deux voix","Recording saved • verify both voices"):t("REC : ","REC: ")+(error.isEmpty()?t("Capture arrêtée","Capture stopped"):error));if(foreground&&!isFinishing())render();}
+                        if(!isDestroyed()){Ui.toast(this,saved?t("Enregistrement conservé • vérifiez les voix","Recording saved • verify voices"):t("REC : ","REC: ")+(error.isEmpty()?t("Capture arrêtée","Capture stopped"):error));if(foreground&&!isFinishing())render();}
                     });
                     if(started)render();else{recordingCall=null;Ui.toast(this,t("Impossible de démarrer Shizuku REC","Could not start Shizuku REC"));}
-                }else if(recorder.start(this,()->{recordingCall=null;Ui.toast(this,t("Capture interrompue","Recording interrupted"));render();})){render();}
+                }else if(!remoteOnly&&recorder.start(this,()->{recordingCall=null;Ui.toast(this,t("Capture interrompue","Recording interrupted"));render();})){render();}
                 else{recordingCall=null;Ui.toast(this,t("Impossible de démarrer la capture","Could not start recording"));}
             }).show();
     }

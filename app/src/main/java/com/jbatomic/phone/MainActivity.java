@@ -16,6 +16,8 @@ public class MainActivity extends Activity {
     EditText number; LinearLayout root,suggestions; HorizontalScrollView suggestionScroll; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false,roleDenied=false; String requestedRole;
     RecentCallsView recentsView;
     ContactsView contactsView;
+    String pendingRecordingExport;
+    boolean recordingExportBusy;
     final AppUpdates updates=new AppUpdates(this);
     PhoneAccountHandle selectedLine; boolean explicitLine=false; Button lineButton;
     String t(String f,String e){return Ui.t(f,e);}
@@ -26,8 +28,8 @@ public class MainActivity extends Activity {
     void appInfo(){try{startActivityForResult(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())),24);}catch(RuntimeException e){Ui.toast(this,t("Ouvrez Paramètres Android > Applications > ATOMIC Phone.","Open Android Settings > Apps > ATOMIC Phone."));}}
     String restrictedHelp(){return t("Android peut refuser un rôle sensible aux applications installées par APK. Si vous faites confiance à cette version de test, ouvrez la fiche de l’application, puis le menu ⋮ et « Autoriser les paramètres restreints » si disponible. Revenez ensuite et réessayez. Vous pouvez aussi continuer sans ce rôle.","Android may deny sensitive roles to sideloaded APKs. If you trust this test build, open App info, then the ⋮ menu and Allow restricted settings if available. Return and retry. You may also continue without this role.");}
     void roleHelp(){new AlertDialog.Builder(this).setTitle(t("Rôle non accordé","Role not granted")).setMessage(restrictedHelp()).setPositiveButton(t("Fiche de l’application","App info"),(d,w)->appInfo()).setNegativeButton(t("Fermer","Close"),null).show();}
-    @Override public void onCreate(Bundle b){super.onCreate(b);rikka.shizuku.Shizuku.addRequestPermissionResultListener(soundPermission);AtomicInCallService.ensureChannels(this);if(b!=null){draft=b.getString("draft","");tab=b.getInt("tab");step=b.getInt("step");setupMode=b.getBoolean("setup");waiting=b.getBoolean("waiting");roleDenied=b.getBoolean("roleDenied");requestedRole=b.getString("requestedRole");selectedLine=b.getParcelable("selectedLine");explicitLine=b.getBoolean("explicitLine");}else {tab=Ui.appearance(this).getInt("start",0);readIntent(getIntent());}if(setupMode)setup();else if(!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("seen",false))beginSetup();else showTab(tab);}
-    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("draft",draft);b.putInt("tab",tab);b.putInt("step",step);b.putBoolean("setup",setupMode);b.putBoolean("waiting",waiting);b.putBoolean("roleDenied",roleDenied);b.putString("requestedRole",requestedRole);b.putParcelable("selectedLine",selectedLine);b.putBoolean("explicitLine",explicitLine);}
+    @Override public void onCreate(Bundle b){super.onCreate(b);rikka.shizuku.Shizuku.addRequestPermissionResultListener(soundPermission);AtomicInCallService.ensureChannels(this);if(b!=null){draft=b.getString("draft","");tab=b.getInt("tab");step=b.getInt("step");setupMode=b.getBoolean("setup");waiting=b.getBoolean("waiting");roleDenied=b.getBoolean("roleDenied");requestedRole=b.getString("requestedRole");pendingRecordingExport=b.getString("recordingExport");selectedLine=b.getParcelable("selectedLine");explicitLine=b.getBoolean("explicitLine");}else {tab=Ui.appearance(this).getInt("start",0);readIntent(getIntent());}if(setupMode)setup();else if(!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("seen",false))beginSetup();else showTab(tab);}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("draft",draft);b.putInt("tab",tab);b.putInt("step",step);b.putBoolean("setup",setupMode);b.putBoolean("waiting",waiting);b.putBoolean("roleDenied",roleDenied);b.putString("requestedRole",requestedRole);b.putString("recordingExport",pendingRecordingExport);b.putParcelable("selectedLine",selectedLine);b.putBoolean("explicitLine",explicitLine);}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);readIntent(i);if(!setupMode)showTab(tab);}
     void readIntent(Intent i){if(i!=null&&i.getBooleanExtra("showRecents",false)){tab=1;i.removeExtra("showRecents");return;}if(i!=null&&i.getData()!=null&&"tel".equals(i.getData().getScheme())){draft=i.getData().getSchemeSpecificPart();tab=0;}}
     void showTab(int n){stopPlayback();tab=n;switch(n){case 1:showRecords(true);break;case 2:showRecords(false);break;case 3:shield();break;case 4:settings();break;default:home();}}
@@ -124,6 +126,7 @@ public class MainActivity extends Activity {
     void advanceSetup(){waiting=false;roleDenied=false;if(++step>=4){setupMode=false;getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();home();}else setup();}
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
+        if(req==92){String name=pendingRecordingExport;pendingRecordingExport=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportRecording(name,data.getData());return;}
         if(req==904){updates.returnFromPermission();return;}
         if(req==91){if(result==RESULT_OK&&data!=null&&data.getData()!=null)importSound(data.getData());else if(!setupMode)manageSounds();return;}
         if(setupMode&&req==21){waiting=false;String r=step==0?RoleManager.ROLE_DIALER:RoleManager.ROLE_CALL_SCREENING;if(role(r))advanceSetup();else{roleDenied=true;setup();}}
@@ -238,8 +241,72 @@ public class MainActivity extends Activity {
     android.media.MediaPlayer player;
     void stopPlayback(){if(player!=null){try{player.release();}catch(RuntimeException ignored){}player=null;}}
     @Override protected void onStop(){updates.pause();if(soundPreview!=null){soundPreview.dismiss();soundPreview=null;}stopPlayback();super.onStop();}
-    void recordings(){page(4,"ATOMIC Recorder");stopPlayback();Ui.caption(this,root,t("Fichiers audio privés, conservés uniquement sur cet appareil.","Private audio files stored only on this device."));java.io.File[] files=Recorder.directory(this).listFiles((dir,n)->n.endsWith(".m4a")||n.endsWith(".wav"));if(files==null||files.length==0)Ui.label(this,root,t("Aucun enregistrement","No recordings"),16);else{Arrays.sort(files,Comparator.comparingLong(java.io.File::lastModified).reversed());for(java.io.File file:files){LinearLayout item=Ui.card(this,root);Ui.label(this,item,java.text.DateFormat.getDateTimeInstance().format(new Date(file.lastModified())),16);LinearLayout actions=Ui.row(this);item.addView(actions);Ui.weight(Ui.button(this,actions,t("Lire","Play"),()->{stopPlayback();try{player=new android.media.MediaPlayer();player.setDataSource(file.getAbsolutePath());player.setOnCompletionListener(mp->stopPlayback());player.prepare();player.start();}catch(Exception e){stopPlayback();Ui.toast(this,t("Lecture impossible","Playback failed"));}}));Ui.weight(Ui.button(this,actions,t("Supprimer","Delete"),()->new AlertDialog.Builder(this).setMessage(t("Supprimer cet enregistrement ?","Delete this recording?")).setPositiveButton("OK",(d,w)->{stopPlayback();if(!file.delete())Ui.toast(this,t("Suppression impossible","Deletion failed"));recordings();}).setNegativeButton(t("Annuler","Cancel"),null).show()));}}
-        Ui.button(this,root,t("Arrêter la lecture","Stop playback"),this::stopPlayback);Ui.button(this,root,t("Retour","Back"),this::settings);
+    void recordings(){
+        page(4,"ATOMIC Recorder");stopPlayback();
+        Ui.caption(this,root,t("Enregistrements privés • export uniquement à votre demande.","Private recordings • export only on request."));
+        java.io.File[] files=Recorder.directory(this).listFiles((dir,n)->RecordingNames.isAudio(n));
+        if(files==null||files.length==0)Ui.label(this,root,t("Aucun enregistrement","No recordings"),16);
+        else{
+            Arrays.sort(files,Comparator.comparingLong(java.io.File::lastModified).reversed());
+            for(java.io.File file:files){
+                LinearLayout item=Ui.card(this,root);
+                String name=file.getName(),stem=RecordingNames.stem(name);
+                String date=java.text.DateFormat.getDateTimeInstance().format(new Date(file.lastModified()));
+                boolean generated=stem.matches("[0-9]{13}-[0-9a-fA-F-]{36}(-remote|-both)?");
+                String title=generated?t("Enregistrement","Recording")+" • "+date:stem;
+                Ui.label(this,item,title,16);
+                String mode=generated&&stem.endsWith("-remote")?t("Interlocuteur uniquement (demandé)","Remote only (requested)"):generated&&stem.endsWith("-both")?t("Les deux voix","Both voices"):"";
+                Ui.caption(this,item,(generated?"":date+" • ")+RecordingNames.extension(name).substring(1).toUpperCase(Locale.ROOT)+" • "+android.text.format.Formatter.formatFileSize(this,file.length())+(mode.isEmpty()?"":" • "+mode));
+                LinearLayout actions=Ui.row(this);item.addView(actions);
+                Ui.weight(Ui.button(this,actions,t("Lire","Play"),()->{stopPlayback();try{player=new android.media.MediaPlayer();player.setDataSource(file.getAbsolutePath());player.setOnCompletionListener(mp->stopPlayback());player.prepare();player.start();}catch(Exception e){stopPlayback();Ui.toast(this,t("Lecture impossible","Playback failed"));}}));
+                Ui.weight(Ui.button(this,actions,t("Télécharger","Download"),()->chooseRecordingExport(file)));
+                LinearLayout extra=Ui.row(this);item.addView(extra);
+                Ui.weight(Ui.button(this,extra,t("Renommer","Rename"),()->renameRecording(file)));
+                Ui.weight(Ui.button(this,extra,t("Supprimer","Delete"),()->new AlertDialog.Builder(this).setMessage(t("Supprimer cet enregistrement ?","Delete this recording?")).setPositiveButton("OK",(d,w)->{if(recordingExportBusy)return;stopPlayback();if(!file.delete())Ui.toast(this,t("Suppression impossible","Deletion failed"));recordings();}).setNegativeButton(t("Annuler","Cancel"),null).show()));
+            }
+        }
+        Ui.button(this,root,t("Arrêter la lecture","Stop playback"),this::stopPlayback);
+        Ui.button(this,root,t("Retour","Back"),this::settings);
+    }
+    void renameRecording(java.io.File file){
+        if(recordingExportBusy||pendingRecordingExport!=null)return;
+        EditText input=new EditText(this);input.setSingleLine(true);input.setText(RecordingNames.stem(file.getName()));input.selectAll();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(t("Renommer l’enregistrement","Rename recording")).setView(input).setPositiveButton(t("Enregistrer","Save"),null).setNegativeButton(t("Annuler","Cancel"),null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                String next=RecordingNames.renamed(file.getName(),input.getText().toString());
+                if(!next.equals(file.getName())){
+                    java.io.File target=new java.io.File(Recorder.directory(this),next);
+                    if(target.exists()){input.setError(t("Ce nom existe déjà","This name already exists"));return;}
+                    stopPlayback();java.nio.file.Files.move(file.toPath(),target.toPath());
+                }
+                dialog.dismiss();recordings();
+            }catch(IllegalArgumentException e){input.setError(t("Nom invalide (1 à 120 caractères, sans séparateur)","Invalid name (1–120 characters, no separators)"));}
+            catch(Exception e){input.setError(t("Renommage impossible","Rename failed"));}
+        }));dialog.show();
+    }
+    void chooseRecordingExport(java.io.File file){
+        if(recordingExportBusy||pendingRecordingExport!=null)return;
+        if(!file.isFile())return;
+        pendingRecordingExport=file.getName();
+        String mime=file.getName().endsWith(".wav")?"audio/wav":"audio/mp4";
+        try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE,file.getName()),92);}
+        catch(RuntimeException e){pendingRecordingExport=null;Ui.toast(this,t("Sélecteur de fichiers indisponible","File picker unavailable"));}
+    }
+    void exportRecording(String name,Uri destination){
+        if(recordingExportBusy||!RecordingNames.isAudio(name))return;
+        java.io.File file=new java.io.File(Recorder.directory(this),name);
+        if(!file.isFile())return;
+        recordingExportBusy=true;
+        Ui.toast(this,t("Export en cours…","Exporting…"));
+        new Thread(()->{
+            boolean ok=false;
+            try(java.io.InputStream in=new java.io.FileInputStream(file);java.io.OutputStream out=getContentResolver().openOutputStream(destination,"w")){
+                if(out==null)throw new java.io.IOException("No destination");
+                byte[] buffer=new byte[32768];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);out.flush();
+            }catch(Exception e){android.util.Log.w("AtomicRecorder","Export failed",e);runOnUiThread(()->{recordingExportBusy=false;if(!isDestroyed())Ui.toast(this,t("Export incomplet • original conservé","Export incomplete • original kept"));});return;}
+            runOnUiThread(()->{recordingExportBusy=false;if(!isDestroyed())Ui.toast(this,t("Enregistrement téléchargé","Recording exported"));});
+        },"recording-export").start();
     }
     @Override protected void onResume(){super.onResume();updates.resume();if(tab==0&&!setupMode)refreshLineButton();if(tab==1&&!setupMode&&recentsView!=null)recentsView.refresh();if(tab==2&&!setupMode&&contactsView!=null)contactsView.refresh();
         if(!setupMode&&role(RoleManager.ROLE_DIALER)&&Build.VERSION.SDK_INT>=33&&!allowed(Manifest.permission.POST_NOTIFICATIONS)&&!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("notificationUpgradeAsked",false)){
