@@ -9,6 +9,45 @@ public class AtomicInCallService extends InCallService {
     final ArrayList<Call> calls=new ArrayList<>();
     final Map<Call,Call.Callback> callbacks=new HashMap<>();
     static Runnable uiChanged;
+    private static final class ContactResult{
+        final String raw;
+        final android.os.CancellationSignal cancel=new android.os.CancellationSignal();
+        String name="";
+        ContactResult(String raw){this.raw=raw;}
+    }
+    private final Map<Call,ContactResult> contactResults=new IdentityHashMap<>();
+    private final java.util.concurrent.ExecutorService contactWorker=java.util.concurrent.Executors.newFixedThreadPool(2);
+    private final android.os.Handler contactHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean destroyed;
+    private void forgetContact(Call c){ContactResult old=contactResults.remove(c);if(old!=null)old.cancel.cancel();}
+    private void resolveContact(Call c){
+        String raw=CallerBadge.raw(c);
+        if(raw.isEmpty()||!CallContactLookup.permitted(this)){forgetContact(c);return;}
+        ContactResult existing=contactResults.get(c);
+        if(existing!=null&&existing.raw.equals(raw))return;
+        forgetContact(c);
+        ContactResult pending=new ContactResult(raw);contactResults.put(c,pending);
+        contactWorker.execute(()->{
+            String name=CallContactLookup.lookup(this,raw,pending.cancel);
+            contactHandler.post(()->{
+                if(destroyed||!calls.contains(c)||contactResults.get(c)!=pending||!raw.equals(CallerBadge.raw(c))||!CallContactLookup.permitted(this))return;
+                pending.name=name;
+                if(!name.isEmpty())refresh(false);
+            });
+        });
+    }
+    String displayName(Call c){
+        boolean allowed=c.getDetails().getHandlePresentation()==TelecomManager.PRESENTATION_ALLOWED;
+        String number=CallerBadge.raw(c);
+        String contact="";
+        if(allowed&&CallContactLookup.permitted(this)){
+            if(Build.VERSION.SDK_INT>=30)contact=CallerNames.clean(c.getDetails().getContactDisplayName());
+            ContactResult result=contactResults.get(c);
+            if(contact.isEmpty()&&result!=null&&result.raw.equals(number))contact=result.name;
+        }
+        CharSequence network=allowed&&c.getDetails().getCallerDisplayNamePresentation()==TelecomManager.PRESENTATION_ALLOWED?c.getDetails().getCallerDisplayName():null;
+        return CallerNames.choose(allowed,number,contact,allowed?Advanced.lookup(this,number):null,network==null?null:network.toString(),Ui.t("Numéro inconnu","Unknown number"));
+    }
     static final String CHANNEL="atomic_calls", ONGOING="atomic_ongoing", MISSED="atomic_missed";
     static void ensureChannels(android.content.Context context){
         NotificationManager nm=context.getSystemService(NotificationManager.class);
@@ -25,14 +64,9 @@ public class AtomicInCallService extends InCallService {
         return (Build.VERSION.SDK_INT<33||context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED)&&context.getSystemService(NotificationManager.class).areNotificationsEnabled();
     }
     String callerLabel(Call c){
-        android.net.Uri uri=c.getDetails().getHandle();
-        String n=uri!=null&&"tel".equals(uri.getScheme())?uri.getSchemeSpecificPart():null;
-        if(c.getDetails().getHandlePresentation()!=TelecomManager.PRESENTATION_ALLOWED)n=null;
-        String publicName=Advanced.lookup(this,n);
-        if(publicName!=null)return publicName+" • "+Ui.t("numéro répertorié","listed number");
-        CharSequence display=c.getDetails().getCallerDisplayName();
-        String name=display!=null&&display.length()>0?display.toString():n==null?Ui.t("Numéro inconnu","Unknown number"):n;
+        String name=displayName(c);
         String warning=CallerBadge.notification(this,c);
+        if(warning.isEmpty()&&Advanced.lookup(this,CallerBadge.raw(c))!=null)warning=Ui.t("numéro répertorié","listed number");
         return warning.isEmpty()?name:name+" • "+warning;
     }
     void missed(Call c){
@@ -43,8 +77,8 @@ public class AtomicInCallService extends InCallService {
         try{getSystemService(NotificationManager.class).notify(11,n);}catch(SecurityException ignored){}
     }
     @Override public void onCreate(){super.onCreate();instance=this;ensureChannels(this);}
-    @Override public void onCallAdded(Call c){super.onCallAdded(c);calls.add(c);Call.Callback cb=new Call.Callback(){@Override public void onStateChanged(Call call,int state){refresh();}@Override public void onDetailsChanged(Call call,Call.Details d){refresh();}};callbacks.put(c,cb);c.registerCallback(cb);refresh();}
-    @Override public void onCallRemoved(Call c){Call.Callback cb=callbacks.remove(c);if(cb!=null)c.unregisterCallback(cb);calls.remove(c);if(c.getDetails().getDisconnectCause()!=null&&c.getDetails().getDisconnectCause().getCode()==DisconnectCause.MISSED)missed(c);refresh();super.onCallRemoved(c);}
+    @Override public void onCallAdded(Call c){super.onCallAdded(c);calls.add(c);Call.Callback cb=new Call.Callback(){@Override public void onStateChanged(Call call,int state){refresh();}@Override public void onDetailsChanged(Call call,Call.Details d){resolveContact(call);refresh();}};callbacks.put(c,cb);c.registerCallback(cb);resolveContact(c);refresh();}
+    @Override public void onCallRemoved(Call c){Call.Callback cb=callbacks.remove(c);if(cb!=null)c.unregisterCallback(cb);calls.remove(c);if(c.getDetails().getDisconnectCause()!=null&&c.getDetails().getDisconnectCause().getCode()==DisconnectCause.MISSED)missed(c);forgetContact(c);refresh();super.onCallRemoved(c);}
     @Override public void onCallAudioStateChanged(CallAudioState state){super.onCallAudioStateChanged(state);if(pendingRoute!=0&&route()==pendingRoute)clearPending();audioChanged();}
     private List<CallEndpoint> endpoints=Collections.emptyList();
     private boolean endpointsKnown=false, muteKnown=false, muted=false;
@@ -99,7 +133,8 @@ public class AtomicInCallService extends InCallService {
         });
     }
     Call current(){for(Call c:calls)if(c.getState()==Call.STATE_RINGING)return c;for(Call c:calls)if(c.getState()==Call.STATE_ACTIVE)return c;for(Call c:calls)if(c.getState()!=Call.STATE_DISCONNECTED)return c;return null;}
-    void refresh(){
+    void refresh(){refresh(true);}
+    void refresh(boolean launch){
         if(pendingCall!=null&&!canChangeRoute(pendingCall))clearPending();
         if(uiChanged!=null)uiChanged.run();
         NotificationManager nm=getSystemService(NotificationManager.class);Call c=current();if(c==null){nm.cancel(10);nm.cancel(12);return;}
@@ -110,7 +145,7 @@ public class AtomicInCallService extends InCallService {
         Notification.Builder b=new Notification.Builder(this,ring?CHANNEL:ONGOING).setSmallIcon(R.drawable.ic_call_notification).setContentTitle(ring?Ui.t("Appel entrant","Incoming call"):Ui.t("Appel en cours","Call in progress")).setContentText(callerLabel(c)).setContentIntent(pi).setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setOnlyAlertOnce(true);
         if(ring)b.setFullScreenIntent(pi,true);
         if(canNotify(this)){try{nm.notify(ring?10:12,b.build());}catch(SecurityException ignored){}}
-        if(!ring&&uiChanged==null){try{startActivity(i);}catch(RuntimeException ignored){}}
+        if(launch&&!ring&&uiChanged==null){try{startActivity(i);}catch(RuntimeException ignored){}}
     }
-    @Override public void onDestroy(){clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);getSystemService(NotificationManager.class).cancel(12);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
+    @Override public void onDestroy(){destroyed=true;for(Call c:new ArrayList<>(contactResults.keySet()))forgetContact(c);contactWorker.shutdownNow();contactHandler.removeCallbacksAndMessages(null);clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);getSystemService(NotificationManager.class).cancel(12);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
 }
