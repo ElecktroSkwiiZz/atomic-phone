@@ -124,25 +124,68 @@ final class RecentCallsView {
         empty.setVisibility(groups.isEmpty()?View.VISIBLE:View.GONE);
         if(groups.isEmpty())empty.setText(failure!=null?failure:loading?t("Chargement…","Loading…"):t("Aucun appel correspondant","No matching calls"));
     }
-    private void details(RecentCalls.Group group){
-        RecentCalls.Entry e=group.first();CallDesign.Sheet s=new CallDesign.Sheet(a,display(e),e.dialable()?e.number:t("Numéro non disponible","Number unavailable"));
-        CallerBadge.render(a,s.body,e.number);
+    private void details(RecentCalls.Group group){details(group,false,0);}
+    private void details(RecentCalls.Group group,boolean all,int offset){
+        RecentCalls.Entry e=group.first();
+        List<RecentCalls.Entry> calls=RecentCalls.details(entries,group,all);
+        List<RecentCalls.Entry> related=RecentCalls.details(entries,group,true);
+        String subtitle=!e.dialable()?t("Numéro non disponible","Number unavailable"):e.name.isEmpty()?t("Détails des appels","Call details"):e.number;
+        CallDesign.Sheet s=new CallDesign.Sheet(a,display(e),subtitle);
         if(e.dialable()){
-            if(CallerBadge.reportable(e.number))Ui.button(a,s.body,t("Signaler ce numéro","Report this number"),()->{s.dialog.dismiss();CallerBadge.report(a,e.number,this::update);});
-            CallDesign.primary(a,s.body,CallDesign.EAR,t("Rappeler","Call back"),Ui.GREEN,()->{s.dialog.dismiss();a.recallRecent(e.number);});
-            Ui.button(a,s.body,t("Envoyer un SMS","Send SMS"),()->{s.dialog.dismiss();try{a.startActivity(new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",e.number,null)));}catch(RuntimeException ex){Ui.toast(a,t("Application SMS indisponible","SMS app unavailable"));}});
-            Ui.button(a,s.body,t("Ajouter aux contacts","Add to contacts"),()->{s.dialog.dismiss();try{a.startActivity(new Intent(Intent.ACTION_INSERT_OR_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE,e.number));}catch(RuntimeException ex){Ui.toast(a,t("Contacts indisponibles","Contacts unavailable"));}});
-            Ui.button(a,s.body,t("Plus d’actions","More actions"),()->{s.dialog.dismiss();a.numberActions(e.number,true);});
+            LinearLayout actions=Ui.row(a);s.body.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+            detailAction(actions,CallDesign.EAR,t("Rappeler","Call back"),Ui.GREEN,()->{s.dialog.dismiss();a.recallRecent(e.number);});
+            detailAction(actions,CallDesign.MESSAGE,t("SMS","SMS"),Ui.PANEL,()->{s.dialog.dismiss();try{a.startActivity(new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",e.number,null)));}catch(RuntimeException ex){Ui.toast(a,t("Application SMS indisponible","SMS app unavailable"));}});
+            detailAction(actions,CallDesign.PERSON,t("Contact","Contact"),Ui.PANEL,()->{s.dialog.dismiss();try{a.startActivity(new Intent(Intent.ACTION_INSERT_OR_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE,e.number));}catch(RuntimeException ex){Ui.toast(a,t("Contacts indisponibles","Contacts unavailable"));}});
         }
-        HistoryLine source=lines.get(e.account);
-        if(source!=null)Ui.caption(a,s.body,t("Ligne utilisée : ","Line used: ")+source.full());
-        Ui.caption(a,s.body,t("HISTORIQUE","HISTORY")+" • "+group.calls.size());
-        for(RecentCalls.Entry item:group.calls){
-            LinearLayout row=Ui.row(a);row.setPadding(dp(8),dp(8),dp(8),dp(8));s.body.addView(row,new LinearLayout.LayoutParams(-1,-2));
-            row.addView(CallDesign.icon(a,symbol(item.type),Ui.MUTED),new LinearLayout.LayoutParams(dp(21),dp(21)));
-            TextView text=Ui.text(a,direction(item.type)+" • "+time(item.date)+(item.duration>0?" • "+duration(item.duration):""),14,Ui.TEXT,false);text.setPadding(dp(10),0,0,0);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
+        CallerBadge.render(a,s.body,e.number);
+        LinearLayout summaryCard=Ui.card(a,s.body);
+        int fg=Ui.foreground(Ui.PANEL);
+        summaryCard.addView(Ui.text(a,all?t("Tous les appels de ce numéro","All calls for this number"):t("Appels du groupe sélectionné","Calls in selected group"),15,fg,true));
+        int missed=0,incoming=0,outgoing=0;
+        for(RecentCalls.Entry item:calls){if(item.type==RecentCalls.TYPE_MISSED)missed++;else if(item.type==RecentCalls.TYPE_IN)incoming++;else if(item.type==RecentCalls.TYPE_OUT)outgoing++;}
+        summaryCard.addView(Ui.text(a,calls.size()+" "+t("appel(s)","call(s)")+" • "+missed+" "+t("manqué(s)","missed"),14,secondary(Ui.PANEL),false));
+        if(all)summaryCard.addView(Ui.text(a,incoming+" "+t("entrant(s)","incoming")+" • "+outgoing+" "+t("sortant(s)","outgoing"),12,secondary(Ui.PANEL),false));
+        if(e.dialable()&&related.size()>group.calls.size()){
+            TextView toggle=Ui.text(a,all?t("Revenir au groupe sélectionné","Back to selected group"):t("Tous les appels de ce numéro","All calls for this number")+" ("+related.size()+")",13,fg,true);
+            toggle.setPadding(dp(8),dp(10),dp(8),dp(10));toggle.setMinHeight(dp(44));Ui.center(toggle);Ui.surface(a,toggle,Ui.mix(Ui.PANEL,Ui.BLUE),12);
+            summaryCard.addView(toggle,new LinearLayout.LayoutParams(-1,-2));toggle.setFocusable(true);toggle.setOnClickListener(v->{s.dialog.dismiss();details(group,!all,0);});
+        }
+        TextView heading=Ui.text(a,t("HISTORIQUE DÉTAILLÉ","DETAILED HISTORY"),13,Ui.TEXT,true);
+        heading.setPadding(dp(4),dp(5),dp(4),dp(6));s.body.addView(heading);
+        int limit=Math.min(calls.size(),offset+40);
+        for(int i=offset;i<limit;i++)detailEntry(s.body,calls.get(i));
+        if(offset>0)Ui.button(a,s.body,t("Appels précédents","Previous calls"),()->{s.dialog.dismiss();details(group,all,Math.max(0,offset-40));});
+        if(limit<calls.size())Ui.button(a,s.body,t("Afficher les appels plus anciens","Show older calls")+" ("+(calls.size()-limit)+")",()->{s.dialog.dismiss();details(group,all,limit);});
+        if(all)Ui.caption(a,s.body,t("Historique parmi les 500 derniers appels chargés.","History from the latest 500 loaded calls."));
+        if(e.dialable()){
+            LinearLayout more=Ui.row(a);s.body.addView(more,new LinearLayout.LayoutParams(-1,-2));
+            if(CallerBadge.reportable(e.number))detailAction(more,CallDesign.SHIELD,t("Signaler","Report"),Ui.PANEL,()->{s.dialog.dismiss();CallerBadge.report(a,e.number,this::update);});
+            detailAction(more,CallDesign.SLIDERS,t("Plus d’actions","More actions"),Ui.PANEL,()->{s.dialog.dismiss();a.numberActions(e.number,true);});
         }
         s.show(a);
+    }
+    private void detailAction(LinearLayout parent,int icon,String title,int bg,Runnable action){
+        LinearLayout button=Ui.column(a);button.setGravity(Gravity.CENTER);button.setPadding(dp(6),dp(8),dp(6),dp(8));button.setMinimumHeight(dp(64));Ui.surface(a,button,bg,14);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(3),dp(2),dp(6));parent.addView(button,lp);
+        int fg=Ui.foreground(bg);button.addView(CallDesign.icon(a,icon,fg),new LinearLayout.LayoutParams(dp(23),dp(23)));
+        TextView label=Ui.text(a,title,12,fg,true);Ui.center(label);label.setPadding(0,dp(4),0,0);button.addView(label,new LinearLayout.LayoutParams(-1,-2));
+        button.setContentDescription(title);button.setFocusable(true);button.setOnClickListener(v->action.run());
+    }
+    private void detailEntry(LinearLayout parent,RecentCalls.Entry item){
+        LinearLayout row=Ui.row(a);row.setPadding(dp(10),dp(8),dp(10),dp(8));row.setMinimumHeight(dp(66));row.setBackground(Ui.shape(a,Ui.PANEL,12));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(5);parent.addView(row,lp);
+        int color=accent(item.type),fg=Ui.foreground(Ui.PANEL);
+        LinearLayout avatar=Ui.column(a);avatar.setGravity(Gravity.CENTER);avatar.setBackground(Ui.shape(a,Ui.mix(Ui.PANEL,color),20));row.addView(avatar,new LinearLayout.LayoutParams(dp(36),dp(36)));
+        avatar.addView(CallDesign.icon(a,symbol(item.type),color),new LinearLayout.LayoutParams(dp(20),dp(20)));
+        LinearLayout info=Ui.column(a);info.setPadding(dp(10),0,0,0);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        String type=direction(item.type);
+        String timestamp=RecentCalls.fullDate(item,zone,Locale.getDefault())+" • "+time(item.date);
+        info.addView(Ui.text(a,type,15,color,true));
+        info.addView(Ui.text(a,timestamp,13,fg,false));
+        HistoryLine source=lines.get(item.account);
+        String extra=item.type==RecentCalls.TYPE_MISSED?t("Sans réponse","Unanswered"):item.type==RecentCalls.TYPE_IN||item.type==RecentCalls.TYPE_OUT?t("Durée : ","Duration: ")+duration(item.duration):"";
+        if(source!=null)extra+=(extra.isEmpty()?"":" • ")+source.full();
+        if(!extra.isEmpty())info.addView(Ui.text(a,extra,12,secondary(Ui.PANEL),false));
     }
     private final class HistoryAdapter extends BaseAdapter {
         final ArrayList<Object> rows=new ArrayList<>();
@@ -212,7 +255,7 @@ final class RecentCallsView {
             }else simLabel.setText("");
             clock.setText(time(e.date));
             callButton.setVisibility(e.dialable()?View.VISIBLE:View.INVISIBLE);callButton.setContentDescription(t("Rappeler ","Call back ")+name);
-            line.setContentDescription(name+", "+direction(e.type)+", "+time(e.date)+", "+(source==null?"":source.full()+", ")+g.calls.size()+" "+t("appels. Afficher les détails","calls. Show details"));
+            line.setContentDescription(name+", "+direction(e.type)+", "+RecentCalls.fullDate(e,zone,Locale.getDefault())+", "+time(e.date)+", "+(source==null?"":source.full()+", ")+g.calls.size()+" "+t("appels. Afficher les détails","calls. Show details"));
         }
     }
     static String initials(String s){

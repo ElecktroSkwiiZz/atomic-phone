@@ -16,6 +16,15 @@ public final class RecentCallsTest {
         check(!all.get(0).day.equals(all.get(5).day),"day boundary");
         check(RecentCalls.groups(Arrays.asList(e("0612345678",2,NOW,"1"),e("0612345678",2,NOW-86400000,"1")),0,"",Z).size()==2,"never group different days");
         check(RecentCalls.groups(Arrays.asList(e("0612345678",2,NOW,"1"),e("0612345678",2,NOW-1000,"2")),0,"",Z).size()==2,"never group different accounts");
+        List<RecentCalls.Entry> details=RecentCalls.details(data,all.get(0),true);
+        check(details.size()==5,"all matching numbers including other days and SIMs");
+        check(details.get(0).date==NOW&&details.get(4).date==NOW-86400000,"chronological details");
+        check(RecentCalls.details(data,all.get(0),false).size()==2,"selected group only");
+        check(RecentCalls.details(data,all.get(3),true).size()==1,"private calls never merged");
+        check(RecentCalls.fullDate(details.get(0),Z,Locale.FRANCE).equals("lundi 30 novembre 2026"),"absolute French date");
+        RecentCalls.Entry midnight=e("0612345678",3,Instant.parse("2026-11-30T23:30:00Z").toEpochMilli(),"1");
+        check(RecentCalls.fullDate(midnight,Z,Locale.FRANCE).equals("mardi 1 décembre 2026"),"local midnight date");
+        check(RecentCalls.fullDate(midnight,ZoneId.of("UTC"),Locale.FRANCE).equals("lundi 30 novembre 2026"),"UTC date");
         System.out.println("RecentCalls tests passed");
     }
 }

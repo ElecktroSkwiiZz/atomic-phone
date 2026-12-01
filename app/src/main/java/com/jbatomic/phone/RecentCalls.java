@@ -34,6 +34,24 @@ final class RecentCalls {
         String normalized=ShieldRules.normalize(q);
         return !normalized.isEmpty()&&e.key().contains(normalized);
     }
+    /** Absolute calendar date of the stored timestamp, in the user's current time zone. */
+    static String fullDate(Entry e,ZoneId zone,Locale locale){
+        return Instant.ofEpochMilli(e.date).atZone(zone).toLocalDate()
+            .format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL).withLocale(locale));
+    }
+    /** Exact normalized number only. Never associate unrelated private/withheld calls. */
+    static List<Entry> details(List<Entry> entries,Group selected,boolean all){
+        List<Entry> result=new ArrayList<>();
+        Entry first=selected.first();
+        if(!all||!first.dialable())result.addAll(selected.calls);
+        else{
+            String key=first.key();
+            for(Entry e:entries)if(e.dialable()&&key.equals(e.key()))result.add(e);
+            if(result.isEmpty())result.addAll(selected.calls);
+        }
+        result.sort(Comparator.comparingLong((Entry e)->e.date).reversed());
+        return result;
+    }
     static List<Group> groups(List<Entry> entries,int filter,String query,ZoneId zone){
         List<Group> groups=new ArrayList<>();Group current=null;
         // A hidden call breaks adjacency: separate real-world call sequences remain separate.

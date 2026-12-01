@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.8.5-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
+**0.8.6-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI; optional privileged soundboard uses Shizuku API/provider.
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -72,3 +72,6 @@ Keep the original dialer available and only change the default on a non-critical
 
 ## 0.8.5 alpha
 - Recorder: manual export through Android's document picker (choose Downloads or another destination), safe rename with extension preservation and collision rejection, playback/delete retained for existing WAV/M4A. Export copies rather than moves the original. Before consent, choose both voices (existing VOICE_CALL) or remote only (VOICE_DOWNLINK, experimental, Shizuku required). No fallback from remote-only to both voices; OEM audio firmware may still mix voices or refuse the source. Fixed REC label reflects selected mode. Real-device verification required. No Soundboard changes.
+
+## 0.8.6 alpha
+- Redesigned call detail sheet: compact callback/SMS/contact actions, explicit absolute local date and time for each call (including missed calls), direction color, duration when applicable, recorded SIM/account label if available, counts, and optional all-number history across days and lines among the latest 500 loaded calls. Paginated details (40 calls per page), private callers never merged, no duplicate number heading, existing report and number actions preserved. No call-log mutations, no audio or signing changes.
