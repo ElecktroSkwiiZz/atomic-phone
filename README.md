@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.8.7-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
+**0.8.8-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI; optional privileged soundboard uses Shizuku API/provider.
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -78,3 +78,6 @@ Keep the original dialer available and only change the default on a non-critical
 
 ## 0.8.7 alpha
 - Incoming/outgoing and secondary call display names and call notifications now prioritize Android's local contact name (API 30+) with an asynchronous PhoneLookup fallback using national/international French forms. Network caller ID and public directory remain fallback labels. Lookups are permission-gated, scoped to active calls and discarded if the number changes or call ends. Withheld caller identity remains private. Contact initials are Unicode-safe. No additional permissions, network queries or audio changes. Real-device verification required.
+
+## 0.8.8 alpha
+- Incoming calls use AndroidX CallStyle with explicit immutable answer/decline actions tied to a single ringing call; stale actions do not affect later calls. Full-screen intent only with system permission. A one-shot locked/noninteractive screen launch fallback from the bound InCallService after 800 ms requires enabled high-priority notifications, full-screen permission and unrestricted interruption filter. No wake lock, overlay or automatic keyguard dismissal. Respect OEM/Android limitations; no guarantee of lock-screen wake. Settings exposes incoming-call channel; system foreground requests handled. No audio, recorder or signing changes. Test locked, screen off, unlocked, denied full-screen access, DND and call waiting on hardware.

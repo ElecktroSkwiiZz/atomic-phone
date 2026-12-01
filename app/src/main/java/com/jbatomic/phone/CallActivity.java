@@ -15,7 +15,8 @@ public class CallActivity extends Activity {
     final android.os.Handler toneHandler=new android.os.Handler(android.os.Looper.getMainLooper()); Call toneCall;
     String t(String f,String e){return Ui.t(f,e);}
     @Override public void onCreate(Bundle b){super.onCreate(b);setShowWhenLocked(true);setTurnScreenOn(true);}
-    @Override protected void onResume(){super.onResume();foreground=true;AtomicInCallService.uiChanged=listener;render();}
+    @Override protected void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);setIntent(intent);if(foreground)render();}
+    @Override protected void onResume(){super.onResume();setShowWhenLocked(true);setTurnScreenOn(true);foreground=true;AtomicInCallService.uiChanged=listener;render();}
     @Override protected void onPause(){foreground=false;closeSounds();if(AtomicInCallService.uiChanged==listener)AtomicInCallService.uiChanged=null;closePicker();stopTone();stopRecording();super.onPause();}
     String number(Call c){return c.getDetails().getHandlePresentation()!=TelecomManager.PRESENTATION_ALLOWED||c.getDetails().getHandle()==null?t("Numéro inconnu","Unknown number"):c.getDetails().getHandle().getSchemeSpecificPart();}
     String name(Call c){AtomicInCallService service=AtomicInCallService.instance;return service==null?number(c):service.displayName(c);}

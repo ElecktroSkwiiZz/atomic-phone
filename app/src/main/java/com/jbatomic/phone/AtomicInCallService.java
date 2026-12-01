@@ -9,6 +9,64 @@ public class AtomicInCallService extends InCallService {
     final ArrayList<Call> calls=new ArrayList<>();
     final Map<Call,Call.Callback> callbacks=new HashMap<>();
     static Runnable uiChanged;
+    private final Map<Call,String> actionTokens=new IdentityHashMap<>();
+    private final Set<Call> wakeAttempts=Collections.newSetFromMap(new IdentityHashMap<>());
+    private final android.os.Handler incomingHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    static boolean fullScreenAllowed(android.content.Context c){
+        return Build.VERSION.SDK_INT<34||c.getSystemService(NotificationManager.class).canUseFullScreenIntent();
+    }
+    private boolean mayOpenLocked(){
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        NotificationChannel channel=nm.getNotificationChannel(CHANNEL);
+        android.os.PowerManager power=getSystemService(android.os.PowerManager.class);
+        KeyguardManager keyguard=getSystemService(KeyguardManager.class);
+        return canNotify(this)&&fullScreenAllowed(this)&&channel!=null&&channel.getImportance()>=NotificationManager.IMPORTANCE_HIGH
+            &&nm.getCurrentInterruptionFilter()==NotificationManager.INTERRUPTION_FILTER_ALL
+            &&(!power.isInteractive()||keyguard.isKeyguardLocked());
+    }
+    private Intent callScreen(){
+        return new Intent(this,CallActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_NO_USER_ACTION);
+    }
+    private void openCallScreen(){try{startActivity(callScreen());}catch(RuntimeException e){android.util.Log.w("AtomicCalls","Call screen launch unavailable",e);}}
+    @Override public void onBringToForeground(boolean showDialpad){super.onBringToForeground(showDialpad);if(current()!=null)openCallScreen();}
+    private void lockedFallback(Call c){
+        if(uiChanged!=null||!mayOpenLocked()||!wakeAttempts.add(c))return;
+        incomingHandler.postDelayed(()->{
+            if(!destroyed&&current()==c&&c.getState()==Call.STATE_RINGING&&uiChanged==null&&mayOpenLocked())openCallScreen();
+        },800);
+    }
+    private PendingIntent incomingAction(Call c,String action){
+        String token=actionTokens.get(c);
+        if(token==null){token=UUID.randomUUID().toString();actionTokens.put(c,token);}
+        Intent i=new Intent(this,IncomingCallAction.class).setAction(action)
+            .setData(android.net.Uri.parse("atomic-call://"+token));
+        return PendingIntent.getBroadcast(this,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+    void handleIncomingAction(String action,String token){
+        if(token==null)return;
+        Call c=current();
+        if(c==null||c.getState()!=Call.STATE_RINGING||!token.equals(actionTokens.get(c)))return;
+        try{
+            if(IncomingCallAction.ANSWER.equals(action))c.answer(VideoProfile.STATE_AUDIO_ONLY);
+            else if(IncomingCallAction.DECLINE.equals(action))c.reject(false,null);
+        }catch(RuntimeException e){android.util.Log.w("AtomicCalls","Incoming action failed",e);}
+    }
+    private Notification incomingNotification(Call c,PendingIntent screen){
+        androidx.core.app.Person person=new androidx.core.app.Person.Builder().setName(callerLabel(c)).setImportant(true).build();
+        androidx.core.app.NotificationCompat.Builder b=new androidx.core.app.NotificationCompat.Builder(this,CHANNEL)
+            .setSmallIcon(R.drawable.ic_call_notification).setContentTitle(Ui.t("Appel entrant","Incoming call"))
+            .setContentText(callerLabel(c)).setContentIntent(screen)
+            .setCategory(Notification.CATEGORY_CALL).setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
+            .setOngoing(true).setOnlyAlertOnce(true)
+            .setStyle(androidx.core.app.NotificationCompat.CallStyle.forIncomingCall(person,incomingAction(c,IncomingCallAction.DECLINE),incomingAction(c,IncomingCallAction.ANSWER)));
+        if(fullScreenAllowed(this))b.setFullScreenIntent(screen,true);
+        Notification publicVersion=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_call_notification)
+            .setContentTitle(Ui.t("Appel entrant","Incoming call")).setContentIntent(screen)
+            .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true).build();
+        b.setPublicVersion(publicVersion);
+        return b.build();
+    }
     private static final class ContactResult{
         final String raw;
         final android.os.CancellationSignal cancel=new android.os.CancellationSignal();
@@ -78,7 +136,7 @@ public class AtomicInCallService extends InCallService {
     }
     @Override public void onCreate(){super.onCreate();instance=this;ensureChannels(this);}
     @Override public void onCallAdded(Call c){super.onCallAdded(c);calls.add(c);Call.Callback cb=new Call.Callback(){@Override public void onStateChanged(Call call,int state){refresh();}@Override public void onDetailsChanged(Call call,Call.Details d){resolveContact(call);refresh();}};callbacks.put(c,cb);c.registerCallback(cb);resolveContact(c);refresh();}
-    @Override public void onCallRemoved(Call c){Call.Callback cb=callbacks.remove(c);if(cb!=null)c.unregisterCallback(cb);calls.remove(c);if(c.getDetails().getDisconnectCause()!=null&&c.getDetails().getDisconnectCause().getCode()==DisconnectCause.MISSED)missed(c);forgetContact(c);refresh();super.onCallRemoved(c);}
+    @Override public void onCallRemoved(Call c){Call.Callback cb=callbacks.remove(c);if(cb!=null)c.unregisterCallback(cb);calls.remove(c);actionTokens.remove(c);wakeAttempts.remove(c);if(c.getDetails().getDisconnectCause()!=null&&c.getDetails().getDisconnectCause().getCode()==DisconnectCause.MISSED)missed(c);forgetContact(c);refresh();super.onCallRemoved(c);}
     @Override public void onCallAudioStateChanged(CallAudioState state){super.onCallAudioStateChanged(state);if(pendingRoute!=0&&route()==pendingRoute)clearPending();audioChanged();}
     private List<CallEndpoint> endpoints=Collections.emptyList();
     private boolean endpointsKnown=false, muteKnown=false, muted=false;
@@ -140,12 +198,19 @@ public class AtomicInCallService extends InCallService {
         NotificationManager nm=getSystemService(NotificationManager.class);Call c=current();if(c==null){nm.cancel(10);nm.cancel(12);return;}
         boolean ring=c.getState()==Call.STATE_RINGING;
         nm.cancel(ring?12:10);
-        Intent i=new Intent(this,CallActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent i=callScreen();
         PendingIntent pi=PendingIntent.getActivity(this,10,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b=new Notification.Builder(this,ring?CHANNEL:ONGOING).setSmallIcon(R.drawable.ic_call_notification).setContentTitle(ring?Ui.t("Appel entrant","Incoming call"):Ui.t("Appel en cours","Call in progress")).setContentText(callerLabel(c)).setContentIntent(pi).setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setOnlyAlertOnce(true);
-        if(ring)b.setFullScreenIntent(pi,true);
-        if(canNotify(this)){try{nm.notify(ring?10:12,b.build());}catch(SecurityException ignored){}}
-        if(launch&&!ring&&uiChanged==null){try{startActivity(i);}catch(RuntimeException ignored){}}
+        if(canNotify(this)){
+            try{
+                Notification notification=ring?incomingNotification(c,pi):new Notification.Builder(this,ONGOING)
+                    .setSmallIcon(R.drawable.ic_call_notification).setContentTitle(Ui.t("Appel en cours","Call in progress"))
+                    .setContentText(callerLabel(c)).setContentIntent(pi).setCategory(Notification.CATEGORY_CALL)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setOnlyAlertOnce(true).build();
+                nm.notify(ring?10:12,notification);
+            }catch(RuntimeException e){android.util.Log.w("AtomicCalls","Call notification unavailable",e);}
+        }
+        if(ring&&launch)lockedFallback(c);
+        else if(launch&&!ring&&uiChanged==null)openCallScreen();
     }
-    @Override public void onDestroy(){destroyed=true;for(Call c:new ArrayList<>(contactResults.keySet()))forgetContact(c);contactWorker.shutdownNow();contactHandler.removeCallbacksAndMessages(null);clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);getSystemService(NotificationManager.class).cancel(12);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
+    @Override public void onDestroy(){destroyed=true;incomingHandler.removeCallbacksAndMessages(null);actionTokens.clear();wakeAttempts.clear();for(Call c:new ArrayList<>(contactResults.keySet()))forgetContact(c);contactWorker.shutdownNow();contactHandler.removeCallbacksAndMessages(null);clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);getSystemService(NotificationManager.class).cancel(12);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
 }

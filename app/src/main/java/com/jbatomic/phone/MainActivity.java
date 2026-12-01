@@ -149,6 +149,11 @@ public class MainActivity extends Activity {
         settingRow(c,CallDesign.DEFAULT_LINE,t("Téléphone par défaut","Default phone"),active(role(RoleManager.ROLE_DIALER)),()->requestRole(RoleManager.ROLE_DIALER));
         settingRow(c,CallDesign.SHIELD,t("Filtrage d’appels","Call screening"),active(role(RoleManager.ROLE_CALL_SCREENING)),()->requestRole(RoleManager.ROLE_CALL_SCREENING));
         settingRow(c,CallDesign.BELL,t("Notifications d’appels","Call notifications"),notificationStatus(),this::notificationSettings);
+        settingRow(c,CallDesign.BELL,t("Canal des appels entrants","Incoming call channel"),t("Priorité élevée • affichage écran verrouillé","High priority • lock-screen display"),()->{
+            try{startActivityForResult(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,AtomicInCallService.CHANNEL),24);}catch(RuntimeException e){notificationSettings();}
+        });
         if(Build.VERSION.SDK_INT>=34)settingRow(c,CallDesign.LOCK,t("Appels sur écran verrouillé","Lock-screen calls"),getSystemService(NotificationManager.class).canUseFullScreenIntent()?t("Autorisé","Allowed"):t("À autoriser","Allow access"),()->{try{startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())),24);}catch(RuntimeException e){appInfo();}});
         settingRow(c,CallDesign.WIZARD,t("Assistant de configuration","Setup assistant"),t("Rôles et autorisations","Roles and permissions"),this::beginSetup);
         settingRow(c,CallDesign.SHIELD,t("Autorisations Android","Android permissions"),t("Contacts, historique, téléphone","Contacts, history, phone"),()->{ArrayList<String> p=new ArrayList<>(Arrays.asList(Manifest.permission.CALL_PHONE,Manifest.permission.READ_PHONE_STATE,Manifest.permission.READ_CONTACTS));if(role(RoleManager.ROLE_DIALER))p.add(Manifest.permission.READ_CALL_LOG);if(Build.VERSION.SDK_INT>=33)p.add(Manifest.permission.POST_NOTIFICATIONS);requestPermissions(p.toArray(new String[0]),12);});
