@@ -46,6 +46,7 @@ final class RecentCallsView {
         HorizontalScrollView chips=new HorizontalScrollView(a);chips.setHorizontalScrollBarEnabled(false);
         filters=Ui.row(a);chips.addView(filters,new HorizontalScrollView.LayoutParams(-2,-2));
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,dp(8),0,dp(4));root.addView(chips,cp);renderFilters();
+        TextView stats=Ui.text(a,t("Statistiques d’appels  ›","Call statistics  ›"),13,Ui.BLUE,true);stats.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);stats.setMinHeight(dp(44));stats.setPadding(dp(6),0,dp(8),0);root.addView(stats);stats.setFocusable(true);stats.setOnClickListener(v->statistics());
         empty=Ui.text(a,"",14,Ui.MUTED,false);Ui.center(empty);empty.setPadding(dp(8),dp(12),dp(8),dp(12));root.addView(empty,new LinearLayout.LayoutParams(-1,-2));
         list=new ListView(a);list.setDivider(null);list.setDividerHeight(0);list.setCacheColorHint(android.graphics.Color.TRANSPARENT);
         list.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));list.setVerticalScrollBarEnabled(false);
@@ -124,6 +125,29 @@ final class RecentCallsView {
         empty.setVisibility(groups.isEmpty()?View.VISIBLE:View.GONE);
         if(groups.isEmpty())empty.setText(failure!=null?failure:loading?t("Chargement…","Loading…"):t("Aucun appel correspondant","No matching calls"));
     }
+    private void statistics(){
+        if(loading||failure!=null){Ui.toast(a,t("Journal en cours de chargement ou indisponible","Call history loading or unavailable"));return;}
+        CallDesign.Sheet s=new CallDesign.Sheet(a,t("Statistiques d’appels","Call statistics"),t("500 derniers appels maximum • tous les filtres","Up to 500 latest calls • all filters"));
+        LinearLayout overall=Ui.card(a,s.body);
+        statsRow(overall,t("Toutes les lignes","All lines"),CallStatistics.count(entries));
+        Map<String,List<RecentCalls.Entry>> byLine=new LinkedHashMap<>();
+        for(RecentCalls.Entry e:entries)byLine.computeIfAbsent(e.account,k->new ArrayList<>()).add(e);
+        for(Map.Entry<String,List<RecentCalls.Entry>> pair:byLine.entrySet()){
+            HistoryLine line=lines.get(pair.getKey());
+            LinearLayout card=Ui.card(a,s.body);statsRow(card,line==null?t("Ligne non identifiée","Unidentified line"):line.full(),CallStatistics.count(pair.getValue()));
+        }
+        if(!entries.isEmpty()){
+            long earliest=Long.MAX_VALUE,latest=Long.MIN_VALUE;for(RecentCalls.Entry e:entries){earliest=Math.min(earliest,e.date);latest=Math.max(latest,e.date);}
+            Ui.caption(a,s.body,java.text.DateFormat.getDateInstance().format(new Date(earliest))+" — "+java.text.DateFormat.getDateInstance().format(new Date(latest)));
+        }
+        s.show(a);
+    }
+    private void statsRow(LinearLayout card,String title,CallStatistics.Counts c){
+        card.addView(Ui.text(a,title,16,Ui.foreground(Ui.PANEL),true));
+        Ui.caption(a,card,c.total+" "+t("appels","calls")+" • "+t("Durée cumulée : ","Total duration: ")+duration(c.seconds));
+        Ui.caption(a,card,c.incoming+" "+t("entrants","incoming")+" • "+c.outgoing+" "+t("sortants","outgoing")+" • "+c.missed+" "+t("manqués","missed"));
+        Ui.caption(a,card,c.rejected+" "+t("refusés","rejected")+" • "+c.blocked+" "+t("bloqués","blocked")+" • "+c.other+" "+t("autres","other"));
+    }
     private void details(RecentCalls.Group group){details(group,false,0);}
     private void details(RecentCalls.Group group,boolean all,int offset){
         RecentCalls.Entry e=group.first();
@@ -138,6 +162,7 @@ final class RecentCallsView {
             detailAction(actions,CallDesign.PERSON,t("Contact","Contact"),Ui.PANEL,()->{s.dialog.dismiss();try{a.startActivity(new Intent(Intent.ACTION_INSERT_OR_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE,e.number));}catch(RuntimeException ex){Ui.toast(a,t("Contacts indisponibles","Contacts unavailable"));}});
         }
         CallerBadge.render(a,s.body,e.number);
+        if(e.dialable()&&e.key().length()>=7){String note=a.noteFor(e.number);if(!note.isEmpty()){LinearLayout noteCard=Ui.card(a,s.body);Ui.caption(a,noteCard,t("NOTE PRIVÉE","PRIVATE NOTE"));TextView content=Ui.text(a,note,14,Ui.foreground(Ui.PANEL),false);content.setMaxLines(5);noteCard.addView(content);}Ui.button(a,s.body,note.isEmpty()?t("Ajouter une note","Add note"):t("Modifier la note","Edit note"),()->{s.dialog.dismiss();a.editNote(e.number,()->details(group,all,offset));});}
         LinearLayout summaryCard=Ui.card(a,s.body);
         int fg=Ui.foreground(Ui.PANEL);
         summaryCard.addView(Ui.text(a,all?t("Tous les appels de ce numéro","All calls for this number"):t("Appels du groupe sélectionné","Calls in selected group"),15,fg,true));

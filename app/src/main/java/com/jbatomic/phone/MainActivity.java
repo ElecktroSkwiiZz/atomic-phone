@@ -64,7 +64,9 @@ public class MainActivity extends Activity {
         Button call=Ui.action(this,actions,t("Appeler","Call"),Ui.GREEN,Ui.foreground(Ui.GREEN),this::chooseLine);android.graphics.drawable.Drawable phone=getDrawable(R.drawable.ic_call_notification);if(phone!=null){phone=phone.mutate();phone.setTint(Ui.foreground(Ui.GREEN));call.setCompoundDrawablesRelativeWithIntrinsicBounds(phone,null,null,null);call.setCompoundDrawablePadding(Ui.dp(this,4));}Ui.weight(call);LinearLayout.LayoutParams cp=(LinearLayout.LayoutParams)call.getLayoutParams();cp.weight=2;call.setLayoutParams(cp);
         lineButton=Ui.button(this,root,t("Choisir la ligne","Choose line"),this::cycleLine);
         refreshLineButton();
-        Ui.button(this,root,t("Ajouter aux contacts","Add to contacts"),()->{String n=number.getText().toString().trim();if(n.isEmpty())return;try{startActivity(new Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE,n));}catch(RuntimeException e){Ui.toast(this,t("Application Contacts indisponible","Contacts app unavailable"));}});
+        LinearLayout shortcuts=Ui.row(this);root.addView(shortcuts);
+        Ui.weight(Ui.button(this,shortcuts,t("★ Favoris","★ Favorites"),()->{favoriteOnly=true;showRecords(false);}));
+        Ui.weight(Ui.button(this,shortcuts,t("Ajouter un contact","Add contact"),()->{String n=number.getText().toString().trim();if(n.isEmpty())return;try{startActivity(new Intent(Intent.ACTION_INSERT,ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE,n));}catch(RuntimeException e){Ui.toast(this,t("Application Contacts indisponible","Contacts app unavailable"));}}));
     }
     static final class DialEntry{
         final String name,number,digits,keys,identity;
@@ -160,11 +162,69 @@ public class MainActivity extends Activity {
         settingRow(c,CallDesign.INFO,t("Fiche Android de l’application","Android app info"),"",this::appInfo);
         LinearLayout design=section(t("APPARENCE","APPEARANCE"));settingRow(design,CallDesign.PALETTE,t("Personnaliser le design","Customize design"),t("Thèmes, couleurs et disposition","Themes, colors and layout"),this::appearance);
         LinearLayout advanced=section(t("FONCTIONS AVANCÉES","ADVANCED FEATURES"));settingRow(advanced,CallDesign.SLIDERS,t("Fonctions avancées","Advanced features"),t("Soundboard, annuaire public et suggestions","Soundboard, public directory and suggestions"),this::advancedSettings);
+        LinearLayout comfort=section(t("CONFORT D’APPEL","CALL COMFORT"));
+        SharedPreferences conveniences=getSharedPreferences("convenience",MODE_PRIVATE);
+        switchRow(comfort,t("Vibrer au décroché","Vibrate on answer"),t("Vibration courte quand un appel sortant est connecté","Short vibration when an outgoing call connects"),conveniences.getBoolean("answer_vibration",false),v->conveniences.edit().putBoolean("answer_vibration",v).apply());
+        settingRow(comfort,CallDesign.INFO,t("Diagnostic ATOMIC / Shizuku","ATOMIC / Shizuku diagnostics"),t("Autorisations, batterie et moteurs audio","Permissions, battery and audio engines"),this::diagnostics);
         LinearLayout rec=section("ATOMIC RECORDER");settingRow(rec,CallDesign.RECORD,t("Mes enregistrements","My recordings"),PrivilegedRecorder.ready()?t("Shizuku autorisé • capture à tester","Shizuku authorized • capture untested"):Recorder.supported(this)?t("Capture privilégiée à tester","Privileged capture untested"):t("Activez Shizuku pour essayer REC","Enable Shizuku to try REC"),this::recordings);
         LinearLayout updateGroup=section(t("MISES À JOUR","UPDATES"));
         settingRow(updateGroup,CallDesign.RESET,t("Rechercher une mise à jour","Check for updates"),updates.currentLabel(),()->updates.check(true));
         switchRow(updateGroup,t("Recherche automatique","Automatic checks"),t("Une fois par jour à l’ouverture","Once a day when opened"),updates.automatic(),updates::setAutomatic);
         Ui.caption(this,root,"ATOMIC Phone "+updates.versionName()+" • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
+    }
+    void diagnostics(){
+        page(4,t("Diagnostic ATOMIC","ATOMIC diagnostics"));
+        LinearLayout card=section(t("ÉTAT DU TÉLÉPHONE","PHONE STATUS"));
+        String[] checks=diagnosticLines();
+        for(String line:checks)Ui.caption(this,card,line);
+        settingRow(card,CallDesign.SHIELD,t("Autoriser Shizuku","Authorize Shizuku"),PrivilegedSound.status(),()->PrivilegedSound.setup(this));
+        settingRow(card,CallDesign.BELL,t("Notifications Android","Android notifications"),notificationStatus(),this::notificationSettings);
+        settingRow(card,CallDesign.INFO,t("Paramètres de l’application","App settings"),t("Batterie et autorisations","Battery and permissions"),this::appInfo);
+        Ui.button(this,root,t("Actualiser","Refresh"),this::diagnostics);
+        Ui.button(this,root,t("Copier le diagnostic","Copy diagnostics"),()->{
+            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ATOMIC Phone",String.join("\n",diagnosticLines())));
+            Ui.toast(this,t("Diagnostic copié (sans numéros ni contacts)","Diagnostics copied (no numbers or contacts)"));
+        });
+        Ui.caption(this,root,t("Les autorisations ne prouvent pas la compatibilité des moteurs audio. Aucun test d’appel ni changement système automatique.","Permissions do not establish audio-engine compatibility. No automatic call tests or system changes."));
+        Ui.button(this,root,t("Retour","Back"),this::settings);
+    }
+    String[] diagnosticLines(){
+        android.os.PowerManager pm=getSystemService(android.os.PowerManager.class);
+        NotificationChannel incoming=getSystemService(NotificationManager.class).getNotificationChannel(AtomicInCallService.CHANNEL);
+        int mode=Math.max(0,Math.min(PrivilegedSound.MODES.length-1,getSharedPreferences("sound_engine",0).getInt("mode",0)));
+        return new String[]{
+            "ATOMIC Phone "+updates.versionName()+" • Android "+Build.VERSION.RELEASE,
+            Build.MANUFACTURER+" "+Build.MODEL,
+            t("Téléphone par défaut : ","Default dialer: ")+active(role(RoleManager.ROLE_DIALER)),
+            t("Filtrage Android : ","Call screening: ")+active(role(RoleManager.ROLE_CALL_SCREENING)),
+            t("Contacts : ","Contacts: ")+active(allowed(Manifest.permission.READ_CONTACTS)),
+            t("Historique : ","Call log: ")+active(allowed(Manifest.permission.READ_CALL_LOG)),
+            t("Accès SIM : ","SIM access: ")+active(allowed(Manifest.permission.READ_PHONE_STATE)),
+            t("Comptes d’appel disponibles : ","Available calling accounts: ")+availableLines().size(),
+            t("Notifications : ","Notifications: ")+notificationStatus(),
+            t("Priorité du canal entrant : ","Incoming channel importance: ")+(incoming==null?"—":incoming.getImportance()),
+            t("Plein écran : ","Full screen: ")+active(AtomicInCallService.fullScreenAllowed(this)),
+            t("Exemption optimisation batterie : ","Battery optimization exemption: ")+active(pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName())),
+            PrivilegedSound.status(),
+            "Soundboard : "+PrivilegedSound.MODES[mode],
+            "Recorder : "+(PrivilegedRecorder.ready()?t("Shizuku autorisé • compatibilité à tester","Shizuku authorized • compatibility untested"):t("Shizuku indisponible","Shizuku unavailable"))
+        };
+    }
+    String noteFor(String raw){
+        String n=ShieldRules.normalize(raw);
+        return n.length()<7?"":getSharedPreferences("number_notes",MODE_PRIVATE).getString(n,"");
+    }
+    void editNote(String raw,Runnable changed){
+        String n=ShieldRules.normalize(raw);
+        if(n.length()<7){Ui.toast(this,t("Numéro non disponible","Number unavailable"));return;}
+        EditText input=new EditText(this);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setMinLines(3);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2000)});input.setText(noteFor(raw));
+        new AlertDialog.Builder(this).setTitle(t("Note privée","Private note")).setView(input)
+            .setMessage(t("Note locale associée à ce numéro. Vide = supprimer.","Local note for this number. Empty = remove."))
+            .setPositiveButton(t("Enregistrer","Save"),(d,w)->{
+                String value=input.getText().toString().trim();SharedPreferences.Editor editor=getSharedPreferences("number_notes",MODE_PRIVATE).edit();
+                if(value.isEmpty())editor.remove(n);else editor.putString(n,value);editor.apply();if(changed!=null)changed.run();
+            }).setNegativeButton(t("Annuler","Cancel"),null).show();
     }
     void advancedSettings(){
         page(4,t("Fonctions avancées","Advanced features"));SharedPreferences prefs=Advanced.prefs(this);LinearLayout group=section(t("MODULES FACULTATIFS","OPTIONAL MODULES"));
@@ -252,6 +312,8 @@ public class MainActivity extends Activity {
         java.io.File[] files=Recorder.directory(this).listFiles((dir,n)->RecordingNames.isAudio(n));
         if(files==null||files.length==0)Ui.label(this,root,t("Aucun enregistrement","No recordings"),16);
         else{
+            long totalBytes=0;for(java.io.File file:files)totalBytes+=file.length();
+            Ui.caption(this,root,files.length+" "+t("enregistrement(s)","recording(s)")+" • "+android.text.format.Formatter.formatFileSize(this,totalBytes));
             Arrays.sort(files,Comparator.comparingLong(java.io.File::lastModified).reversed());
             for(java.io.File file:files){
                 LinearLayout item=Ui.card(this,root);
@@ -263,7 +325,7 @@ public class MainActivity extends Activity {
                 String mode=generated&&stem.endsWith("-remote")?t("Interlocuteur uniquement (demandé)","Remote only (requested)"):generated&&stem.endsWith("-both")?t("Les deux voix","Both voices"):"";
                 Ui.caption(this,item,(generated?"":date+" • ")+RecordingNames.extension(name).substring(1).toUpperCase(Locale.ROOT)+" • "+android.text.format.Formatter.formatFileSize(this,file.length())+(mode.isEmpty()?"":" • "+mode));
                 LinearLayout actions=Ui.row(this);item.addView(actions);
-                Ui.weight(Ui.button(this,actions,t("Lire","Play"),()->{stopPlayback();try{player=new android.media.MediaPlayer();player.setDataSource(file.getAbsolutePath());player.setOnCompletionListener(mp->stopPlayback());player.prepare();player.start();}catch(Exception e){stopPlayback();Ui.toast(this,t("Lecture impossible","Playback failed"));}}));
+                Ui.weight(Ui.button(this,actions,t("Lire","Play"),()->playRecording(file)));
                 Ui.weight(Ui.button(this,actions,t("Télécharger","Download"),()->chooseRecordingExport(file)));
                 LinearLayout extra=Ui.row(this);item.addView(extra);
                 Ui.weight(Ui.button(this,extra,t("Renommer","Rename"),()->renameRecording(file)));
@@ -273,6 +335,39 @@ public class MainActivity extends Activity {
         Ui.button(this,root,t("Arrêter la lecture","Stop playback"),this::stopPlayback);
         Ui.button(this,root,t("Retour","Back"),this::settings);
     }
+    void playRecording(java.io.File file){
+        stopPlayback();
+        final android.media.MediaPlayer mp=new android.media.MediaPlayer();player=mp;
+        LinearLayout content=Ui.column(this);int pad=Ui.dp(this,20);content.setPadding(pad,pad,pad,pad);
+        TextView position=new TextView(this);content.addView(position);
+        SeekBar seek=new SeekBar(this);seek.setContentDescription(t("Position de lecture","Playback position"));content.addView(seek);seek.setEnabled(false);
+        Button play=new Button(this);play.setText(t("Chargement…","Loading…"));play.setEnabled(false);content.addView(play);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(RecordingNames.stem(file.getName())).setView(content).setNegativeButton(t("Fermer","Close"),null).create();
+        android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+        final boolean[] dragging={false},prepared={false};
+        Runnable tick=new Runnable(){public void run(){
+            if(!dialog.isShowing()||player!=mp)return;
+            if(prepared[0])try{
+                int pos=mp.getCurrentPosition(),dur=mp.getDuration();
+                if(!dragging[0])seek.setProgress(pos);
+                position.setText(playTime(pos)+" / "+playTime(dur));
+            }catch(RuntimeException ignored){}
+            handler.postDelayed(this,250);
+        }};
+        dialog.setOnDismissListener(d->{handler.removeCallbacksAndMessages(null);if(player==mp)stopPlayback();});
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar s){dragging[0]=true;}
+            public void onProgressChanged(SeekBar s,int progress,boolean user){if(user&&prepared[0]&&player==mp)position.setText(playTime(progress)+" / "+playTime(s.getMax()));}
+            public void onStopTrackingTouch(SeekBar s){dragging[0]=false;if(prepared[0]&&player==mp)try{mp.seekTo(s.getProgress());}catch(RuntimeException ignored){}}
+        });
+        play.setOnClickListener(v->{if(player!=mp||!prepared[0])return;try{if(mp.isPlaying()){mp.pause();play.setText(t("Reprendre","Resume"));}else{mp.start();play.setText(t("Pause","Pause"));}}catch(RuntimeException e){dialog.dismiss();}});
+        mp.setOnPreparedListener(p->{if(player!=mp||!dialog.isShowing())return;try{prepared[0]=true;seek.setMax(Math.max(0,p.getDuration()));seek.setEnabled(true);play.setEnabled(true);p.start();play.setText(t("Pause","Pause"));}catch(RuntimeException e){dialog.dismiss();}});
+        mp.setOnCompletionListener(p->{if(player==mp){play.setText(t("Relire","Replay"));}});
+        mp.setOnErrorListener((p,what,extra)->{if(player==mp){dialog.dismiss();Ui.toast(this,t("Lecture impossible","Playback failed"));}return true;});
+        dialog.show();
+        try{mp.setDataSource(file.getAbsolutePath());mp.prepareAsync();handler.post(tick);}catch(Exception e){dialog.dismiss();Ui.toast(this,t("Lecture impossible","Playback failed"));}
+    }
+    String playTime(int millis){long s=Math.max(0,millis)/1000;return String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
     void renameRecording(java.io.File file){
         if(recordingExportBusy||pendingRecordingExport!=null)return;
         EditText input=new EditText(this);input.setSingleLine(true);input.setText(RecordingNames.stem(file.getName()));input.selectAll();
@@ -508,8 +603,8 @@ public class MainActivity extends Activity {
     }
     void numberActions(String raw,boolean history){
         String n=ShieldRules.normalize(raw);SharedPreferences p=getSharedPreferences("favorites",MODE_PRIVATE);boolean favorite=p.getStringSet("numbers",Collections.emptySet()).contains(n);
-        String[] options={favorite?t("Retirer des favoris","Remove favorite"):t("Ajouter aux favoris","Add favorite"),t("Bloquer ce numéro","Block number"),t("Marquer comme fiable","Trust number"),t("Copier le numéro","Copy number"),t("Créer un rappel d’appel","Create call reminder"),t("Signaler / catégoriser le numéro","Report / categorize number")};
-        new AlertDialog.Builder(this).setTitle(raw).setItems(options,(d,i)->{if(i==0){if(n.length()<7)return;Set<String> set=new HashSet<>(p.getStringSet("numbers",Collections.emptySet()));if(favorite)set.remove(n);else set.add(n);p.edit().putStringSet("numbers",set).apply();showRecords(history);}else if(i==1){new AlertDialog.Builder(this).setMessage(t("Bloquer les futurs appels de ce numéro ?","Block future calls from this number?")).setPositiveButton("OK",(x,y)->{if(setNumberRule(raw,"blocked","trusted"))Ui.toast(this,t("Numéro bloqué dans Shield","Number added to Shield"));}).setNegativeButton(t("Annuler","Cancel"),null).show();}else if(i==2){if(setNumberRule(raw,"trusted","blocked"))Ui.toast(this,t("Numéro fiable","Trusted number"));}else if(i==3){getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(t("Numéro","Number"),raw));}else if(i==5){CallerBadge.report(this,raw,()->showRecords(history));}else{try{startActivity(new Intent(Intent.ACTION_INSERT,android.provider.CalendarContract.Events.CONTENT_URI).putExtra(android.provider.CalendarContract.Events.TITLE,t("Rappeler ","Call back ")+raw));}catch(RuntimeException e){Ui.toast(this,t("Calendrier indisponible","Calendar unavailable"));}}}).show();
+        String[] options={favorite?t("Retirer des favoris","Remove favorite"):t("Ajouter aux favoris","Add favorite"),t("Bloquer ce numéro","Block number"),t("Marquer comme fiable","Trust number"),t("Copier le numéro","Copy number"),t("Créer un rappel d’appel","Create call reminder"),t("Signaler / catégoriser le numéro","Report / categorize number"),t("Note privée","Private note")};
+        new AlertDialog.Builder(this).setTitle(raw).setItems(options,(d,i)->{if(i==0){if(n.length()<7)return;Set<String> set=new HashSet<>(p.getStringSet("numbers",Collections.emptySet()));if(favorite)set.remove(n);else set.add(n);p.edit().putStringSet("numbers",set).apply();showRecords(history);}else if(i==1){new AlertDialog.Builder(this).setMessage(t("Bloquer les futurs appels de ce numéro ?","Block future calls from this number?")).setPositiveButton("OK",(x,y)->{if(setNumberRule(raw,"blocked","trusted"))Ui.toast(this,t("Numéro bloqué dans Shield","Number added to Shield"));}).setNegativeButton(t("Annuler","Cancel"),null).show();}else if(i==2){if(setNumberRule(raw,"trusted","blocked"))Ui.toast(this,t("Numéro fiable","Trusted number"));}else if(i==3){getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(t("Numéro","Number"),raw));}else if(i==5){CallerBadge.report(this,raw,()->showRecords(history));}else if(i==6){editNote(raw,()->showRecords(history));}else{try{startActivity(new Intent(Intent.ACTION_INSERT,android.provider.CalendarContract.Events.CONTENT_URI).putExtra(android.provider.CalendarContract.Events.TITLE,t("Rappeler ","Call back ")+raw));}catch(RuntimeException e){Ui.toast(this,t("Calendrier indisponible","Calendar unavailable"));}}}).show();
     }
     @Override public void onBackPressed(){if(setupMode){if(!waiting)advanceSetup();}else if(tab!=0)home();else super.onBackPressed();}
 }

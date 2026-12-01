@@ -135,8 +135,17 @@ public class AtomicInCallService extends InCallService {
         try{getSystemService(NotificationManager.class).notify(11,n);}catch(SecurityException ignored){}
     }
     @Override public void onCreate(){super.onCreate();instance=this;ensureChannels(this);}
-    @Override public void onCallAdded(Call c){super.onCallAdded(c);calls.add(c);Call.Callback cb=new Call.Callback(){@Override public void onStateChanged(Call call,int state){refresh();}@Override public void onDetailsChanged(Call call,Call.Details d){resolveContact(call);refresh();}};callbacks.put(c,cb);c.registerCallback(cb);resolveContact(c);refresh();}
-    @Override public void onCallRemoved(Call c){Call.Callback cb=callbacks.remove(c);if(cb!=null)c.unregisterCallback(cb);calls.remove(c);actionTokens.remove(c);wakeAttempts.remove(c);if(c.getDetails().getDisconnectCause()!=null&&c.getDetails().getDisconnectCause().getCode()==DisconnectCause.MISSED)missed(c);forgetContact(c);refresh();super.onCallRemoved(c);}
+    private final Set<Call> pendingAnswerVibration=Collections.newSetFromMap(new IdentityHashMap<>());
+    private void outgoingConnected(Call c,int state){
+        if(state==Call.STATE_ACTIVE&&pendingAnswerVibration.remove(c)&&getSharedPreferences("convenience",0).getBoolean("answer_vibration",false)){
+            try{
+                android.os.Vibrator vibrator=getSystemService(android.os.Vibrator.class);
+                if(vibrator!=null&&vibrator.hasVibrator())vibrator.vibrate(android.os.VibrationEffect.createOneShot(90,android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+            }catch(RuntimeException ignored){}
+        }else if(state==Call.STATE_DISCONNECTED||state==Call.STATE_DISCONNECTING)pendingAnswerVibration.remove(c);
+    }
+    @Override public void onCallAdded(Call c){super.onCallAdded(c);calls.add(c);if(c.getDetails().getCallDirection()==Call.Details.DIRECTION_OUTGOING&&c.getState()!=Call.STATE_ACTIVE&&c.getState()!=Call.STATE_HOLDING)pendingAnswerVibration.add(c);Call.Callback cb=new Call.Callback(){@Override public void onStateChanged(Call call,int state){outgoingConnected(call,state);refresh();}@Override public void onDetailsChanged(Call call,Call.Details d){resolveContact(call);refresh();}};callbacks.put(c,cb);c.registerCallback(cb);resolveContact(c);refresh();}
+    @Override public void onCallRemoved(Call c){Call.Callback cb=callbacks.remove(c);if(cb!=null)c.unregisterCallback(cb);calls.remove(c);pendingAnswerVibration.remove(c);actionTokens.remove(c);wakeAttempts.remove(c);if(c.getDetails().getDisconnectCause()!=null&&c.getDetails().getDisconnectCause().getCode()==DisconnectCause.MISSED)missed(c);forgetContact(c);refresh();super.onCallRemoved(c);}
     @Override public void onCallAudioStateChanged(CallAudioState state){super.onCallAudioStateChanged(state);if(pendingRoute!=0&&route()==pendingRoute)clearPending();audioChanged();}
     private List<CallEndpoint> endpoints=Collections.emptyList();
     private boolean endpointsKnown=false, muteKnown=false, muted=false;
@@ -212,5 +221,5 @@ public class AtomicInCallService extends InCallService {
         if(ring&&launch)lockedFallback(c);
         else if(launch&&!ring&&uiChanged==null)openCallScreen();
     }
-    @Override public void onDestroy(){destroyed=true;incomingHandler.removeCallbacksAndMessages(null);actionTokens.clear();wakeAttempts.clear();for(Call c:new ArrayList<>(contactResults.keySet()))forgetContact(c);contactWorker.shutdownNow();contactHandler.removeCallbacksAndMessages(null);clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);getSystemService(NotificationManager.class).cancel(12);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
+    @Override public void onDestroy(){destroyed=true;pendingAnswerVibration.clear();incomingHandler.removeCallbacksAndMessages(null);actionTokens.clear();wakeAttempts.clear();for(Call c:new ArrayList<>(contactResults.keySet()))forgetContact(c);contactWorker.shutdownNow();contactHandler.removeCallbacksAndMessages(null);clearPending();for(Map.Entry<Call,Call.Callback> e:callbacks.entrySet())e.getKey().unregisterCallback(e.getValue());callbacks.clear();calls.clear();getSystemService(NotificationManager.class).cancel(10);getSystemService(NotificationManager.class).cancel(12);if(instance==this)instance=null;if(uiChanged!=null)uiChanged.run();super.onDestroy();}
 }

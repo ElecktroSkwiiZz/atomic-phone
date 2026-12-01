@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.8.9-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
+**0.9.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI; optional privileged soundboard uses Shizuku API/provider.
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -84,3 +84,6 @@ Keep the original dialer available and only change the default on a non-critical
 
 ## 0.8.9 alpha
 - Adaptive launcher icon with full-bleed blue background and a vectorized white handset from the new artwork. Android applies its own launcher mask; handset remains within the central safe zone. Android 13+ monochrome layer supports themed icons on compatible launchers. Matching in-app icon; notification small icon unchanged. No functional, permissions or signing changes.
+
+## 0.9.0 alpha
+- Dial pad shortcut to favorites (existing contact filters and account selection preserved), private per-number notes editable in number actions or call details (local preferences, no upload), call statistics across up to 500 loaded entries with duration/count breakdown by recorded account, optional short vibration once on outgoing connection (off by default), recording library total size and asynchronous playback dialog with seek and pause/resume, and read-only Android/Shizuku diagnostics with explicit clipboard export excluding contact names and numbers. No changes to privileged audio engines, filtering rules or signing. Android VIBRATE normal permission added for optional feedback. No external dependencies. Real-device checks needed.
