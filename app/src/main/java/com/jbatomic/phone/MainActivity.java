@@ -205,6 +205,7 @@ public class MainActivity extends Activity {
             t("Priorité du canal entrant : ","Incoming channel importance: ")+(incoming==null?"—":incoming.getImportance()),
             t("Plein écran : ","Full screen: ")+active(AtomicInCallService.fullScreenAllowed(this)),
             t("Exemption optimisation batterie : ","Battery optimization exemption: ")+active(pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName())),
+            t("Dernier appel entrant (trace locale) : ","Last incoming call (local trace): ")+"\n"+getSharedPreferences("incoming_diagnostic",MODE_PRIVATE).getString("events",t("Aucune trace enregistrée","No trace recorded")),
             PrivilegedSound.status(),
             "Soundboard : "+PrivilegedSound.MODES[mode],
             "Recorder : "+(PrivilegedRecorder.ready()?t("Shizuku autorisé • compatibilité à tester","Shizuku authorized • compatibility untested"):t("Shizuku indisponible","Shizuku unavailable"))

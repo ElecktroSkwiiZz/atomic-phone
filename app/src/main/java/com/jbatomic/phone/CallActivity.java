@@ -16,7 +16,7 @@ public class CallActivity extends Activity {
     String t(String f,String e){return Ui.t(f,e);}
     @Override public void onCreate(Bundle b){super.onCreate(b);setShowWhenLocked(true);setTurnScreenOn(true);}
     @Override protected void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);setIntent(intent);if(foreground)render();}
-    @Override protected void onResume(){super.onResume();setShowWhenLocked(true);setTurnScreenOn(true);foreground=true;AtomicInCallService.uiChanged=listener;render();}
+    @Override protected void onResume(){super.onResume();setShowWhenLocked(true);setTurnScreenOn(true);foreground=true;AtomicInCallService.uiChanged=listener;AtomicInCallService service=AtomicInCallService.instance;if(service!=null&&service.current()!=null&&service.current().getState()==Call.STATE_RINGING)service.trace("call activity resumed");render();}
     @Override protected void onPause(){foreground=false;closeSounds();if(AtomicInCallService.uiChanged==listener)AtomicInCallService.uiChanged=null;closePicker();stopTone();stopRecording();super.onPause();}
     String number(Call c){return c.getDetails().getHandlePresentation()!=TelecomManager.PRESENTATION_ALLOWED||c.getDetails().getHandle()==null?t("Numéro inconnu","Unknown number"):c.getDetails().getHandle().getSchemeSpecificPart();}
     String name(Call c){AtomicInCallService service=AtomicInCallService.instance;return service==null?number(c):service.displayName(c);}
@@ -121,6 +121,23 @@ public class CallActivity extends Activity {
         closeSounds();soundCall=c;soundDialog=Advanced.showSounds(this,true);
     }
     void render(){
+        if(!foreground)return;
+        try{renderFull();}catch(RuntimeException error){
+            AtomicInCallService service=AtomicInCallService.instance;Call c=service==null?null:service.current();
+            if(c==null||c.getState()!=Call.STATE_RINGING)throw error;
+            service.trace("ring UI fallback "+error.getClass().getSimpleName());
+            renderEmergencyIncoming(c);
+        }
+    }
+    private void renderEmergencyIncoming(Call c){
+        // Independent, minimal incoming UI if the themed layout cannot be built.
+        LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setGravity(Gravity.CENTER);layout.setPadding(24,24,24,24);
+        TextView label=new TextView(this);label.setText(t("Appel entrant","Incoming call"));label.setTextSize(24);layout.addView(label);
+        Button answer=new Button(this);answer.setText(t("Répondre","Answer"));layout.addView(answer,new LinearLayout.LayoutParams(-1,-2));answer.setOnClickListener(v->{if(current(c)&&c.getState()==Call.STATE_RINGING)c.answer(VideoProfile.STATE_AUDIO_ONLY);});
+        Button decline=new Button(this);decline.setText(t("Refuser","Decline"));layout.addView(decline,new LinearLayout.LayoutParams(-1,-2));decline.setOnClickListener(v->{if(current(c)&&c.getState()==Call.STATE_RINGING)c.reject(false,null);});
+        setContentView(layout);
+    }
+    private void renderFull(){
         if(!foreground)return;
         AtomicInCallService s=AtomicInCallService.instance;Call c=s==null?null:s.current();if(soundDialog!=null&&(c==null||c!=soundCall||!soundAllowed(c)))closeSounds();
         if(picker!=null&&(c!=pickerCall||c==null||c.getState()==Call.STATE_DISCONNECTED||c.getState()==Call.STATE_DISCONNECTING||(c.getState()!=Call.STATE_ACTIVE&&pickerRoute==-1)))closePicker();

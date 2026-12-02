@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.9.0-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
+**0.9.1-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI; optional privileged soundboard uses Shizuku API/provider.
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -87,3 +87,6 @@ Keep the original dialer available and only change the default on a non-critical
 
 ## 0.9.0 alpha
 - Dial pad shortcut to favorites (existing contact filters and account selection preserved), private per-number notes editable in number actions or call details (local preferences, no upload), call statistics across up to 500 loaded entries with duration/count breakdown by recorded account, optional short vibration once on outgoing connection (off by default), recording library total size and asynchronous playback dialog with seek and pause/resume, and read-only Android/Shizuku diagnostics with explicit clipboard export excluding contact names and numbers. No changes to privileged audio engines, filtering rules or signing. Android VIBRATE normal permission added for optional feedback. No external dependencies. Real-device checks needed.
+
+## 0.9.1 alpha
+- Incoming-call reliability hotfix: explicit Android 15 pending-intent creator background-launch opt-in scoped to the internal call activity and allowed full-screen access, first ringing notification sent before UI refresh, generic lock-screen CallStyle actions without contact identity, full-screen intent on initial post (SystemUI handles permission-denied heads-up fallback), immediate guarded locked launch and one retry, screen-on/user-present recovery, and a minimal native answer/decline UI if themed rendering fails. No changes to Telecom ringtone ownership, screening, audio engines, or user notification preferences. Bounded local last incoming-call trace (states, permissions, submission and activity resume, no numbers), included in existing copyable diagnostics. Notification submission does not prove display. Real-device tests required, including stock-dialer role and OEM battery policy. Keep stock dialer default until incoming call reliability is verified.
