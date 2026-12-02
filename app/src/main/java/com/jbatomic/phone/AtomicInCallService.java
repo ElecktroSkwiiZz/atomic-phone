@@ -118,7 +118,7 @@ public class AtomicInCallService extends InCallService {
         androidx.core.app.Person hidden=new androidx.core.app.Person.Builder().setName(Ui.t("Appel entrant","Incoming call")).setImportant(true).build();
         Notification publicVersion=new androidx.core.app.NotificationCompat.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_call_notification)
             .setContentTitle(Ui.t("Appel entrant","Incoming call")).setContentIntent(screen)
-            .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true).setOnlyAlertOnce(update)
+            .setCategory(Notification.CATEGORY_CALL).setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).setOnlyAlertOnce(update)
             .setStyle(androidx.core.app.NotificationCompat.CallStyle.forIncomingCall(hidden,incomingAction(c,IncomingCallAction.DECLINE),incomingAction(c,IncomingCallAction.ANSWER))).build();
         b.setPublicVersion(publicVersion);
         return b.build();
