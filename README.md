@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.9.3-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
+**0.9.4-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI; optional privileged soundboard uses Shizuku API/provider.
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -96,3 +96,6 @@ Keep the original dialer available and only change the default on a non-critical
 
 ## 0.9.3 alpha
 - Soundboard rapid-tap fix: latest request wins, at most one running and one pending job; cancellation is expected, previous token is released on the serial worker before opening a new track, with a 150 ms HAL settling interval after release. No synchronous stop Binder call on the UI thread. Repeated taps during connection replace the pending selection; timeout/disconnect clears binding for retry. Extended diagnostic counters. Preserves selected audio engine, route confirmation, single-call restrictions, Recorder and consent behavior. Real-device rapid-tap and remote-audibility tests remain required.
+
+## 0.9.4 alpha
+- Shield inclusive French phone-number ranges: manual entry (same first four digits, up to 1,000 numbers), opt-in confirmation of a nearby suggested interval (same first six digits, up to 100 numbers) after personal spam/scam/marketing reports or explicit blocks, local storage of up to 100 ranges and individual removal. Suggestions enabled by default, never automatically applied. Range rejection requires active screening, reliable negative contact lookup and no protected/public/allow-list match; existing explicit blacklist behavior is unchanged. Normalizes +33/0033, rejects invalid and cross-prefix intervals, logs range reason. No network service or new permissions. Real-device screening tests remain required.

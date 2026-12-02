@@ -30,11 +30,12 @@ public class AtomicScreeningService extends CallScreeningService {
                     if(p.getBoolean("enabled",false)&&handle!=null&&"tel".equals(handle.getScheme())){
                         String raw=handle.getSchemeSpecificPart(),n=ShieldRules.normalize(raw);
                         Set<String> trusted=p.getStringSet("trusted",Collections.emptySet()),blocked=p.getStringSet("blocked",Collections.emptySet()),custom=p.getStringSet("custom_prefixes",Collections.emptySet());
+                        Set<String> ranges=p.getStringSet("blocked_ranges",Collections.emptySet());
                         boolean protectedNumber=PublicNumbers.lookup(raw)!=null||android.telephony.PhoneNumberUtils.isEmergencyNumber(raw);
                         boolean prefixes=p.getBoolean("prefixes",false),unknown=p.getBoolean("unknown_silence",false);
                         Boolean contact=null;
-                        if(!protectedNumber&&!trusted.contains(n)&&!blocked.contains(n)&&(prefixes||unknown||!custom.isEmpty()))contact=known(raw,signal);
-                        decision=ShieldRules.decide(raw,trusted,blocked,protectedNumber,true,prefixes,custom,p.getBoolean("auto_silence",true),unknown,contact);
+                        if(!protectedNumber&&!trusted.contains(n)&&!blocked.contains(n)&&(prefixes||unknown||!custom.isEmpty()||!ranges.isEmpty()))contact=known(raw,signal);
+                        decision=ShieldRules.decide(raw,trusted,blocked,protectedNumber,true,prefixes,custom,p.getBoolean("auto_silence",true),unknown,contact,ranges);
                     }
                 }catch(RuntimeException ignored){}
                 final ShieldRules.Decision result=decision;
@@ -55,6 +56,10 @@ public class AtomicScreeningService extends CallScreeningService {
         // Recheck the master switch at response time.
         SharedPreferences p=getSharedPreferences("shield",MODE_PRIVATE);
         if(!p.getBoolean("enabled",false)){reject=false;silence=false;}
+        if("range".equals(d.reason)){
+            Uri handle=details.getHandle();String n=handle==null?"":ShieldRules.normalize(handle.getSchemeSpecificPart());
+            if(!ShieldRanges.matches(n,p.getStringSet("blocked_ranges",Collections.emptySet()))||p.getStringSet("trusted",Collections.emptySet()).contains(n)){reject=false;silence=false;}
+        }
         try{
             respondToCall(details,new CallResponse.Builder().setDisallowCall(reject).setRejectCall(reject).setSilenceCall(silence).setSkipCallLog(false).setSkipNotification(false).build());
             if(reject||silence){String key=reject?"count":"silenced_count";p.edit().putInt(key,p.getInt(key,0)+1).putString("last_reason",d.reason).putLong("last_time",System.currentTimeMillis()).apply();}

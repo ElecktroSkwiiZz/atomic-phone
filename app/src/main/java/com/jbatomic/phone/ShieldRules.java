@@ -17,11 +17,15 @@ public final class ShieldRules {
     }
     static boolean validPrefix(String n){return n!=null&&n.matches("\\+?[0-9]{4,10}");}
     static Decision decide(String raw,Set<String> trusted,Set<String> blacklist,boolean publicNumber,boolean enabled,boolean automaticPrefixes,Set<String> custom,boolean autoSilence,boolean unknownSilence,Boolean knownContact){
+        return decide(raw,trusted,blacklist,publicNumber,enabled,automaticPrefixes,custom,autoSilence,unknownSilence,knownContact,java.util.Collections.emptySet());
+    }
+    static Decision decide(String raw,Set<String> trusted,Set<String> blacklist,boolean publicNumber,boolean enabled,boolean automaticPrefixes,Set<String> custom,boolean autoSilence,boolean unknownSilence,Boolean knownContact,Set<String> ranges){
         String n=normalize(raw);
         if(!enabled||n.length()<7||publicNumber||trusted.contains(n))return new Decision(ALLOW,"");
         if(blacklist.contains(n))return new Decision(REJECT,"blacklist");
         // Unknown lookup state must never trigger automatic intervention.
         if(!Boolean.FALSE.equals(knownContact))return new Decision(ALLOW,"");
+        if(ShieldRanges.matches(n,ranges))return new Decision(REJECT,"range");
         boolean prefix=blocked(n,java.util.Collections.emptySet(),automaticPrefixes);
         if(!prefix)for(String p:custom)if(validPrefix(p)&&n.startsWith(p)){prefix=true;break;}
         if(prefix)return new Decision(autoSilence?SILENCE:REJECT,"prefix");

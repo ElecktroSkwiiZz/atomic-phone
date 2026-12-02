@@ -84,6 +84,7 @@ final class CallerBadge {
                 edit.apply();
                 Ui.toast(a,t("Signalement local mis à jour • aucun blocage ajouté","Local report updated • no block added"));
                 if(changed!=null)changed.run();
+                if(!keys[w].isEmpty())RangeSettings.suggest(a,n,changed);
             }).setNegativeButton(t("Annuler","Cancel"),null).show();
     }
 }
