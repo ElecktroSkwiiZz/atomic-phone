@@ -14,6 +14,7 @@ import android.widget.*;
 import java.util.*;
 public class MainActivity extends Activity {
     EditText number; LinearLayout root,suggestions; HorizontalScrollView suggestionScroll; final java.util.concurrent.ExecutorService contactsWorker=java.util.concurrent.Executors.newSingleThreadExecutor(); List<DialEntry> dialEntries=Collections.emptyList(); String draft=""; int tab=0,step=0,historyFilter=0; boolean favoriteOnly=false; boolean setupMode=false,waiting=false,roleDenied=false; String requestedRole;
+    boolean readinessPage;
     RecentCallsView recentsView;
     ContactsView contactsView;
     String pendingRecordingExport;
@@ -34,11 +35,16 @@ public class MainActivity extends Activity {
     void readIntent(Intent i){if(i!=null&&i.getBooleanExtra("showRecents",false)){tab=1;i.removeExtra("showRecents");return;}if(i!=null&&i.getData()!=null&&"tel".equals(i.getData().getScheme())){draft=i.getData().getSchemeSpecificPart();tab=0;}}
     void showTab(int n){stopPlayback();tab=n;switch(n){case 1:showRecords(true);break;case 2:showRecords(false);break;case 3:shield();break;case 4:settings();break;default:home();}}
     void page(int selected,String title){
-        tab=selected;getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED|android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);LinearLayout frame=Ui.frame(this);
+        readinessPage=false;tab=selected;getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED|android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);LinearLayout frame=Ui.frame(this);
         LinearLayout header=Ui.row(this);header.setPadding(Ui.dp(this,16),Ui.dp(this,4),Ui.dp(this,16),Ui.dp(this,4));frame.addView(header);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_atomic_phone);header.addView(logo,new LinearLayout.LayoutParams(Ui.dp(this,28),Ui.dp(this,28)));
         TextView heading=Ui.text(this,title,20,Ui.TEXT,true);heading.setPadding(Ui.dp(this,10),0,0,0);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         recentsView=null;contactsView=null;
+        if(!title.equals(t("Configuration des appels","Call setup"))&&role(RoleManager.ROLE_DIALER)&&!missingCallChecks().isEmpty()){
+            TextView warning=Ui.text(this,t("⚠ Réception des appels non sécurisée — configurer","⚠ Incoming calls not ready — configure"),13,0xffffffff,true);
+            warning.setBackground(Ui.shape(this,0xff82521a,8));warning.setPadding(Ui.dp(this,12),Ui.dp(this,9),Ui.dp(this,12),Ui.dp(this,9));
+            frame.addView(warning,new LinearLayout.LayoutParams(-1,-2));warning.setFocusable(true);warning.setOnClickListener(v->callReadiness());
+        }
         if(selected==1||selected==2){root=Ui.column(this);int p=Ui.dp(this,12);root.setPadding(p,Ui.dp(this,6),p,0);frame.addView(root,new LinearLayout.LayoutParams(-1,0,1));}
         else root=Ui.content(this,frame);
         LinearLayout nav=Ui.row(this);nav.setBackgroundColor(Ui.PANEL);nav.setPadding(Ui.dp(this,3),Ui.dp(this,5),Ui.dp(this,3),Ui.dp(this,5));frame.addView(nav);
@@ -125,9 +131,10 @@ public class MainActivity extends Activity {
             try{waiting=true;startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())),23);}catch(RuntimeException e){waiting=false;advanceSetup();}
         }else advanceSetup();
     }
-    void advanceSetup(){waiting=false;roleDenied=false;if(++step>=4){setupMode=false;getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();home();}else setup();}
+    void advanceSetup(){waiting=false;roleDenied=false;if(++step>=4){setupMode=false;getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("seen",true).apply();if(missingCallChecks().isEmpty())home();else callReadiness();}else setup();}
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
+        if(req==95){if(!setupMode)callReadiness();return;}
         if(req==92){String name=pendingRecordingExport;pendingRecordingExport=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&name!=null)exportRecording(name,data.getData());return;}
         if(req==904){updates.returnFromPermission();return;}
         if(req==91){if(result==RESULT_OK&&data!=null&&data.getData()!=null)importSound(data.getData());else if(!setupMode)manageSounds();return;}
@@ -136,7 +143,7 @@ public class MainActivity extends Activity {
         else if(req==24){if(setupMode)setup();else showTab(tab);}
         else if(req==11&&!setupMode){showTab(tab);if(requestedRole!=null&&!role(requestedRole))roleHelp();requestedRole=null;}
     }
-    @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);if(req==22&&setupMode)advanceSetup();else if((req==14||req==12||req==81)&&!setupMode)showTab(tab);else if(req==13&&!setupMode){refreshLineButton();Ui.toast(this,t("Choisissez la ligne ou appuyez sur Appeler.","Choose the line or tap Call."));}}
+    @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);if(req==95&&!setupMode){callReadiness();return;}if(req==22&&setupMode)advanceSetup();else if((req==14||req==12||req==81)&&!setupMode)showTab(tab);else if(req==13&&!setupMode){refreshLineButton();Ui.toast(this,t("Choisissez la ligne ou appuyez sur Appeler.","Choose the line or tap Call."));}}
     LinearLayout section(String title){LinearLayout l=Ui.card(this,root);TextView v=Ui.text(this,title,13,Ui.foreground(Ui.PANEL),true);v.setPadding(Ui.dp(this,4),Ui.dp(this,4),0,Ui.dp(this,8));l.addView(v);return l;}
     void settingRow(LinearLayout parent,int icon,String title,String subtitle,Runnable action){
         LinearLayout row=Ui.row(this);row.setPadding(Ui.dp(this,6),Ui.dp(this,10),Ui.dp(this,4),Ui.dp(this,10));row.setMinimumHeight(Ui.dp(this,56));int fg=Ui.foreground(Ui.PANEL);
@@ -148,6 +155,7 @@ public class MainActivity extends Activity {
     String active(boolean b){return b?t("Actif","Active"):t("Inactif","Inactive");}
     void settings(){page(4,t("Réglages","Settings"));
         LinearLayout c=section(t("INTÉGRATION ANDROID","ANDROID INTEGRATION"));
+        settingRow(c,CallDesign.SHIELD,t("Configuration des appels","Call setup"),missingCallChecks().isEmpty()?t("Contrôles essentiels validés","Essential checks passed"):missingCallChecks().size()+" "+t("contrôle(s) à corriger","check(s) to fix"),this::callReadiness);
         settingRow(c,CallDesign.DEFAULT_LINE,t("Téléphone par défaut","Default phone"),active(role(RoleManager.ROLE_DIALER)),()->requestRole(RoleManager.ROLE_DIALER));
         settingRow(c,CallDesign.SHIELD,t("Filtrage d’appels","Call screening"),active(role(RoleManager.ROLE_CALL_SCREENING)),()->requestRole(RoleManager.ROLE_CALL_SCREENING));
         settingRow(c,CallDesign.BELL,t("Notifications d’appels","Call notifications"),notificationStatus(),this::notificationSettings);
@@ -172,12 +180,94 @@ public class MainActivity extends Activity {
         switchRow(updateGroup,t("Recherche automatique","Automatic checks"),t("Une fois par jour à l’ouverture","Once a day when opened"),updates.automatic(),updates::setAutomatic);
         Ui.caption(this,root,"ATOMIC Phone "+updates.versionName()+" • JB Atomic Industries");Ui.caption(this,root,t("Version expérimentale. Gardez le téléphone système disponible.","Experimental build. Keep the stock dialer available."));
     }
+    List<PhoneReadiness.Check> missingCallChecks(){
+        NotificationChannel incoming=getSystemService(NotificationManager.class).getNotificationChannel(AtomicInCallService.CHANNEL);
+        return PhoneReadiness.missing(role(RoleManager.ROLE_DIALER),allowed(Manifest.permission.CALL_PHONE),allowed(Manifest.permission.READ_PHONE_STATE),
+            AtomicInCallService.canNotify(this),incoming!=null&&incoming.getImportance()>=NotificationManager.IMPORTANCE_HIGH,
+            AtomicInCallService.fullScreenAllowed(this));
+    }
+    boolean batteryExempt(){
+        PowerManager manager=getSystemService(PowerManager.class);
+        return manager!=null&&manager.isIgnoringBatteryOptimizations(getPackageName());
+    }
+    String readinessTitle(PhoneReadiness.Check check){
+        switch(check){
+            case DIALER:return t("Téléphone par défaut","Default phone");
+            case CALL:return t("Autorisation téléphone","Phone permission");
+            case SIM:return t("Accès aux lignes SIM/eSIM","SIM/eSIM access");
+            case NOTIFICATIONS:return t("Notifications d’appels","Call notifications");
+            case CHANNEL:return t("Canal des appels entrants","Incoming call channel");
+            case FULL_SCREEN:return t("Appels sur écran verrouillé","Lock-screen calls");
+            default:return check.name();
+        }
+    }
+    void openCallSetting(Intent intent){
+        try{startActivityForResult(intent,95);}
+        catch(RuntimeException e){try{startActivityForResult(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())),95);}
+            catch(RuntimeException ignored){Ui.toast(this,t("Ouvrez les paramètres Android manuellement.","Open Android settings manually."));}}
+    }
+    void fixCallCheck(PhoneReadiness.Check check){
+        switch(check){
+            case DIALER:
+                RoleManager rm=getSystemService(RoleManager.class);
+                if(rm.isRoleAvailable(RoleManager.ROLE_DIALER)&&!role(RoleManager.ROLE_DIALER))openCallSetting(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER));
+                else openCallSetting(new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+                break;
+            case CALL:case SIM:
+                String permission=check==PhoneReadiness.Check.CALL?Manifest.permission.CALL_PHONE:Manifest.permission.READ_PHONE_STATE;
+                if(!allowed(permission)&&!getSharedPreferences("readiness",0).getBoolean(permission,false)){
+                    getSharedPreferences("readiness",0).edit().putBoolean(permission,true).apply();
+                    requestPermissions(new String[]{permission},95);
+                }else if(!allowed(permission)&&shouldShowRequestPermissionRationale(permission))requestPermissions(new String[]{permission},95);
+                else appInfo();
+                break;
+            case NOTIFICATIONS:
+                if(Build.VERSION.SDK_INT>=33&&!allowed(Manifest.permission.POST_NOTIFICATIONS)&&(!getSharedPreferences("readiness",0).getBoolean("asked_notifications",false)||shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))){
+                    getSharedPreferences("readiness",0).edit().putBoolean("asked_notifications",true).apply();
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},95);
+                }else openCallSetting(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));
+                break;
+            case CHANNEL:
+                openCallSetting(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()).putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,AtomicInCallService.CHANNEL));break;
+            case FULL_SCREEN:
+                if(Build.VERSION.SDK_INT>=34)openCallSetting(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())));
+                break;
+        }
+    }
+    void callReadiness(){
+        page(4,t("Configuration des appels","Call setup"));readinessPage=true;
+        List<PhoneReadiness.Check> missing=missingCallChecks();
+        LinearLayout status=section(t("VÉRIFICATION OBLIGATOIRE","REQUIRED CHECKS"));
+        Ui.label(this,status,missing.isEmpty()?t("Autorisations essentielles accordées","Essential permissions granted"):t("Configuration incomplète","Setup incomplete"),19);
+        Ui.caption(this,status,missing.isEmpty()?t("Testez un appel avec l’écran éteint avant de vous fier à ATOMIC Phone.","Test a call with the screen off before relying on ATOMIC Phone."):t("Un appel peut sonner sans écran pour répondre. Corrigez les points manquants, puis testez la réception. En attendant, utilisez le téléphone système par défaut.","A call can ring without an answer screen. Fix missing checks and test incoming calls. Until then, use the system dialer as default."));
+        if(!missing.isEmpty())Ui.action(this,status,t("Corriger : ","Fix: ")+readinessTitle(missing.get(0)),Ui.BLUE,Ui.foreground(Ui.BLUE),()->fixCallCheck(missing.get(0)));
+        for(PhoneReadiness.Check check:PhoneReadiness.Check.values()){
+            boolean ok=!missing.contains(check);
+            settingRow(status,ok?CallDesign.SHIELD:CallDesign.INFO,readinessTitle(check),ok?t("Accordé","Granted"):t("À corriger • toucher pour ouvrir","Fix required • tap to open"),()->fixCallCheck(check));
+        }
+        LinearLayout optional=section(t("RECOMMANDÉ / FACULTATIF","RECOMMENDED / OPTIONAL"));
+        settingRow(optional,CallDesign.INFO,t("Optimisation batterie","Battery optimization"),batteryExempt()?t("Exemption active","Exempt"):t("Exemption recommandée sur les appareils restrictifs","Exemption recommended on restrictive devices"),()->openCallSetting(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
+        Ui.caption(this,optional,t("Dans Android, choisissez Toutes les applications → ATOMIC Phone → Ne pas optimiser si disponible. Vérifiez aussi l’affichage des notifications sur l’écran verrouillé.","In Android, choose All apps → ATOMIC Phone → Don't optimize if available. Also check lock-screen notification display."));
+        settingRow(optional,CallDesign.PERSON,t("Contacts et historique","Contacts and history"),active(allowed(Manifest.permission.READ_CONTACTS)&&allowed(Manifest.permission.READ_CALL_LOG)),()->{ArrayList<String> permissions=new ArrayList<>();if(!allowed(Manifest.permission.READ_CONTACTS))permissions.add(Manifest.permission.READ_CONTACTS);if(role(RoleManager.ROLE_DIALER)&&!allowed(Manifest.permission.READ_CALL_LOG))permissions.add(Manifest.permission.READ_CALL_LOG);if(!permissions.isEmpty())requestPermissions(permissions.toArray(new String[0]),95);});
+        settingRow(optional,CallDesign.SHIELD,"Shizuku",PrivilegedSound.status(),()->PrivilegedSound.setup(this));
+        settingRow(optional,CallDesign.INFO,t("Ouvrir Shizuku","Open Shizuku"),t("Uniquement pour les fonctions audio avancées","For advanced audio features only"),()->PrivilegedSound.openManager(this));
+        Ui.button(this,root,t("Vérifier de nouveau","Check again"),this::callReadiness);
+        if(missing.isEmpty())Ui.action(this,root,t("Terminer","Done"),Ui.GREEN,Ui.foreground(Ui.GREEN),this::home);
+        else{
+            Ui.button(this,root,t("Choisir le téléphone système","Choose system dialer"),()->openCallSetting(new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)));
+            Ui.button(this,root,t("Réglages et mises à jour (mode limité)","Settings and updates (limited mode)"),this::settings);
+        }
+        Ui.caption(this,root,t("Android exige votre accord : aucune autorisation n’est accordée automatiquement. Les appels existants et les urgences ne sont jamais bloqués par ce contrôle.","Android requires your consent: permissions are never granted automatically. This check never blocks existing or emergency calls."));
+    }
     void diagnostics(){
         page(4,t("Diagnostic ATOMIC","ATOMIC diagnostics"));
         LinearLayout card=section(t("ÉTAT DU TÉLÉPHONE","PHONE STATUS"));
         String[] checks=diagnosticLines();
         for(String line:checks)Ui.caption(this,card,line);
+        settingRow(card,CallDesign.SHIELD,t("Configuration des appels","Call setup"),missingCallChecks().size()+" "+t("contrôle(s) manquant(s)","missing check(s)"),this::callReadiness);
         settingRow(card,CallDesign.SHIELD,t("Autoriser Shizuku","Authorize Shizuku"),PrivilegedSound.status(),()->PrivilegedSound.setup(this));
+        settingRow(card,CallDesign.INFO,t("Ouvrir Shizuku","Open Shizuku"),"",()->PrivilegedSound.openManager(this));
         settingRow(card,CallDesign.BELL,t("Notifications Android","Android notifications"),notificationStatus(),this::notificationSettings);
         settingRow(card,CallDesign.INFO,t("Paramètres de l’application","App settings"),t("Batterie et autorisations","Battery and permissions"),this::appInfo);
         Ui.button(this,root,t("Actualiser","Refresh"),this::diagnostics);
@@ -206,6 +296,8 @@ public class MainActivity extends Activity {
             t("Plein écran : ","Full screen: ")+active(AtomicInCallService.fullScreenAllowed(this)),
             t("Exemption optimisation batterie : ","Battery optimization exemption: ")+active(pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName())),
             t("Dernier appel entrant (trace locale) : ","Last incoming call (local trace): ")+"\n"+getSharedPreferences("incoming_diagnostic",MODE_PRIVATE).getString("events",t("Aucune trace enregistrée","No trace recorded")),
+            t("Dernière création du service Telecom : ","Last Telecom service creation: ")+getSharedPreferences("incoming_diagnostic",0).getString("service_created","—"),
+            t("Dernier appel transmis au service : ","Last call delivered to service: ")+getSharedPreferences("incoming_diagnostic",0).getString("last_delivery","—"),
             PrivilegedSound.status(),
             "Soundboard : "+PrivilegedSound.MODES[mode],
             "Recorder : "+(PrivilegedRecorder.ready()?t("Shizuku autorisé • compatibilité à tester","Shizuku authorized • compatibility untested"):t("Shizuku indisponible","Shizuku unavailable"))
@@ -234,6 +326,7 @@ public class MainActivity extends Activity {
         switchRow(group,"Soundboard",t("Transmission audio privilégiée pendant un appel","Privileged audio transmission during calls"),Advanced.soundboard(this),v->{prefs.edit().putBoolean("soundboard",v).apply();advancedSettings();});
         if(Advanced.soundboard(this)){
             settingRow(group,CallDesign.SHIELD,t("Moteur audio privilégié","Privileged audio engine"),PrivilegedSound.status(),()->PrivilegedSound.setup(this));
+            settingRow(group,CallDesign.INFO,t("Ouvrir Shizuku","Open Shizuku"),t("Démarrage et autorisation","Start and authorize"),()->PrivilegedSound.openManager(this));
             settingRow(group,CallDesign.PLUS,t("Gérer mes sons","Manage my sounds"),t("Importer ou supprimer des fichiers audio","Import or delete audio files"),this::manageSounds);
         }
         Ui.caption(this,root,t("Android 13+ : Shizuku (ADB) ou Root/Magisk via Shizuku/Sui. Aucun mode standard en appel. La compatibilité audio dépend du téléphone ; testez avec un interlocuteur consentant.","Android 13+: Shizuku (ADB) or Root/Magisk via Shizuku/Sui. No standard in-call mode. Hardware compatibility varies; test with a consenting recipient."));
@@ -409,7 +502,8 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{recordingExportBusy=false;if(!isDestroyed())Ui.toast(this,t("Enregistrement téléchargé","Recording exported"));});
         },"recording-export").start();
     }
-    @Override protected void onResume(){super.onResume();updates.resume();if(tab==0&&!setupMode)refreshLineButton();if(tab==1&&!setupMode&&recentsView!=null)recentsView.refresh();if(tab==2&&!setupMode&&contactsView!=null)contactsView.refresh();
+    @Override protected void onResume(){super.onResume();updates.resume();
+        if(!setupMode&&(AtomicInCallService.instance==null||AtomicInCallService.instance.current()==null)&&(readinessPage||(role(RoleManager.ROLE_DIALER)&&!missingCallChecks().isEmpty()))){callReadiness();return;}if(tab==0&&!setupMode)refreshLineButton();if(tab==1&&!setupMode&&recentsView!=null)recentsView.refresh();if(tab==2&&!setupMode&&contactsView!=null)contactsView.refresh();
         if(!setupMode&&role(RoleManager.ROLE_DIALER)&&Build.VERSION.SDK_INT>=33&&!allowed(Manifest.permission.POST_NOTIFICATIONS)&&!getSharedPreferences("setup",MODE_PRIVATE).getBoolean("notificationUpgradeAsked",false)){
             getSharedPreferences("setup",MODE_PRIVATE).edit().putBoolean("notificationUpgradeAsked",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},81);

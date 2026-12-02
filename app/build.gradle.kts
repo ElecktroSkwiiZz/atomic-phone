@@ -6,9 +6,8 @@ android {
         applicationId = "com.jbatomic.phone"
         minSdk = 29
         targetSdk = 35
-        // Retry unpublished 0.9.1 after correcting AndroidX notification lint.
-        versionCode = 26
-        versionName = "0.9.1-alpha"
+        versionCode = 27
+        versionName = "0.9.2-alpha"
     }
     val releaseStore = System.getenv("ANDROID_KEYSTORE_PATH")
     if (!releaseStore.isNullOrBlank()) {

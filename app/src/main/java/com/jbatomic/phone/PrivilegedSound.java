@@ -33,6 +33,16 @@ final class PrivilegedSound {
         }catch(RuntimeException ignored){}
         return t("Moteur indisponible","Engine unavailable");
     }
+    static void openManager(Activity a){
+        try{
+            android.content.Intent launch=a.getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+            if(launch!=null){a.startActivity(launch);return;}
+        }catch(RuntimeException ignored){}
+        new AlertDialog.Builder(a).setTitle("Shizuku")
+            .setMessage(t("Ouvrez Shizuku depuis le lanceur ou consultez le guide officiel si l’application est absente.","Open Shizuku from the launcher or consult its official guide if not installed."))
+            .setPositiveButton(t("Guide officiel","Official guide"),(d,w)->{try{a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://shizuku.rikka.app/guide/setup/")));}catch(RuntimeException ignored){}})
+            .setNegativeButton(t("Fermer","Close"),null).show();
+    }
     static void setup(Activity a){
         if(Build.VERSION.SDK_INT>=33&&Shizuku.pingBinder()){
             try{
@@ -43,7 +53,7 @@ final class PrivilegedSound {
         }
         new AlertDialog.Builder(a).setTitle(t("Moteur audio privilégié","Privileged audio engine"))
             .setMessage(status()+"\n\n"+t("Sans root : démarrez Shizuku par débogage sans fil puis autorisez ATOMIC Phone.\nAvec root : démarrez Shizuku en root ou utilisez Sui (Magisk).\nLe son est injecté uniquement pendant un appel actif. Test réel requis.","Without root: start Shizuku using wireless debugging and authorize ATOMIC Phone.\nWith root: start Shizuku as root or use Sui (Magisk).\nSound is injected only in active calls. Real-world test required."))
-            .setPositiveButton("OK",null).show();
+            .setPositiveButton(t("Ouvrir Shizuku","Open Shizuku"),(d,w)->openManager(a)).setNegativeButton(t("Fermer","Close"),null).show();
     }
     static final String[] MODES={"Direct 16 kHz","Direct 8 kHz","Direct 48 kHz","PSTN 16 kHz"};
     private static final AtomicInteger TOKENS=new AtomicInteger();
