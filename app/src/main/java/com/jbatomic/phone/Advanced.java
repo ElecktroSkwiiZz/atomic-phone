@@ -69,7 +69,7 @@ final class Advanced {
         }finally{if(temp.exists()&&!temp.delete())android.util.Log.w("AtomicSoundboard","Temporary file cleanup failed");}
     }
     static android.app.Dialog showSounds(Activity a,boolean inCall){
-        CallDesign.Sheet s=new CallDesign.Sheet(a,"Soundboard",inCall?t("Injection expérimentale • moteur privilégié uniquement. Confirmez que votre interlocuteur entend le son.","Experimental injection • privileged engine only. Confirm the recipient can hear the sound."):t("Préécoute hors appel • ne transmet aucun son.","Outside-call preview • no transmission."));
+        CallDesign.Sheet s=new CallDesign.Sheet(a,"Soundboard",inCall?t("Injection expérimentale • un nouveau son remplace le précédent. Confirmez que votre interlocuteur entend le son.","Experimental injection • a new sound replaces the previous one. Confirm the recipient can hear the sound."):t("Préécoute hors appel • ne transmet aucun son.","Outside-call preview • no transmission."));
         TextView status=Ui.label(a,s.body,t("Choisissez un son","Choose a sound"),13);
         final Playback playback=new Playback(a,status);
         final PrivilegedSound.Session injection=inCall?new PrivilegedSound.Session(a,status):null;
@@ -83,7 +83,7 @@ final class Advanced {
                     .setNegativeButton(t("Annuler","Cancel"),null).show();
             });
             Ui.button(a,s.body,t("Copier le diagnostic","Copy diagnostic"),()->{
-                String report=android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+" • Android "+android.os.Build.VERSION.RELEASE+"\n"+status.getText();
+                String report=android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+" • Android "+android.os.Build.VERSION.RELEASE+"\n"+status.getText()+"\n"+injection.diagnostic();
                 a.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Soundboard",report));
                 Ui.toast(a,t("Diagnostic copié","Diagnostic copied"));
             });

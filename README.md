@@ -1,7 +1,7 @@
 # ATOMIC Phone
 Advanced Android dialer with local spam protection, multi-SIM and eSIM support, by JB Atomic Industries.
 
-**0.9.2-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
+**0.9.3-alpha — experimental source, not a validated replacement for a stock dialer.** Do not use as the only phone app until real-device incoming, outgoing, emergency-routing, lock-screen, Bluetooth and multi-call tests pass. No community network backend. Signed releases support opt-out daily update checks while the app is open. Call recording is experimental and requires privileged capture permission.
 
 - Android 10+; Java 17 / native Android UI; optional privileged soundboard uses Shizuku API/provider.
 - First-launch setup for the independent dialer and screening roles, runtime permissions and full-screen call access; users can decline and revisit setup. Compact dial pad, persistent bottom navigation, searchable contact and recent-call lists, refreshed call UI with timer.
@@ -93,3 +93,6 @@ Keep the original dialer available and only change the default on a non-critical
 
 ## 0.9.2 alpha
 - Call-readiness checklist validates default role, phone and SIM permissions, notification access, incoming channel importance and full-screen intent access on every main-activity resume while acting as default dialer. Reopens if incomplete, direct settings actions, persistent warning, explicit limited settings/update access and stock-dialer option. Battery exemption recommended, not forced; contact/history and Shizuku optional. No automatic permission grants, no interference with active/emergency calls. Shizuku manager shortcut and additional privacy-safe Telecom service/delivery timestamps in diagnostics. Real-device call tests remain required; permissions alone do not prove delivery.
+
+## 0.9.3 alpha
+- Soundboard rapid-tap fix: latest request wins, at most one running and one pending job; cancellation is expected, previous token is released on the serial worker before opening a new track, with a 150 ms HAL settling interval after release. No synchronous stop Binder call on the UI thread. Repeated taps during connection replace the pending selection; timeout/disconnect clears binding for retry. Extended diagnostic counters. Preserves selected audio engine, route confirmation, single-call restrictions, Recorder and consent behavior. Real-device rapid-tap and remote-audibility tests remain required.

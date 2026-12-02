@@ -60,50 +60,84 @@ final class PrivilegedSound {
     static final class Session {
         final Activity a;final TextView status;
         final Handler handler=new Handler(Looper.getMainLooper());
-        final ExecutorService worker=Executors.newSingleThreadExecutor();
+        final LatestSoundWorker worker=new LatestSoundWorker();
         final Shizuku.UserServiceArgs args;
         volatile IUplink remote;volatile int generation;volatile boolean closed;
-        boolean bound;File queued;String title;int mode;
-        final ServiceConnection connection=new ServiceConnection(){
-            @Override public void onServiceConnected(ComponentName n,IBinder b){
-                if(closed)return;
-                remote=IUplink.Stub.asInterface(b);
-                try{b.linkToDeath(()->handler.post(()->lost()),0);}catch(RemoteException e){lost();return;}
-                if(queued!=null)launch();
-            }
-            @Override public void onServiceDisconnected(ComponentName n){lost();}
-        };
+        ServiceConnection connection;
+        File queued;String title;int mode;
+        long lastRelease; // Worker thread only.
+        int requested,started,replaced,completed,failures;
+        String lastError="";
         Session(Activity a,TextView status){
             this.a=a;this.status=status;
             mode=Math.max(0,Math.min(MODES.length-1,a.getSharedPreferences("sound_engine",0).getInt("mode",0)));
             args=new Shizuku.UserServiceArgs(new ComponentName(a,UplinkService.class)).processNameSuffix("uplink").daemon(false).version(18).tag("atomic-uplink");
         }
         void setMode(int index){stop();mode=index;a.getSharedPreferences("sound_engine",0).edit().putInt("mode",index).apply();status.setText(MODES[mode]+" • "+PrivilegedSound.status());}
-        void lost(){remote=null;queued=null;generation=TOKENS.incrementAndGet();if(!closed)status.setText(t("Service audio déconnecté","Audio service disconnected"));}
+        String diagnostic(){
+            return "Requested="+requested+" • started="+started+" • replaced="+replaced+" • completed="+completed+" • failures="+failures
+                +(lastError.isEmpty()?"":"\nLast error: "+lastError);
+        }
+        void disconnect(){
+            ServiceConnection old=connection;connection=null;remote=null;
+            if(old!=null)try{Shizuku.unbindUserService(args,old,true);}catch(RuntimeException ignored){}
+        }
+        void lost(ServiceConnection source){
+            if(closed||source!=connection)return;
+            stop();disconnect();status.setText(t("Service audio déconnecté • réessayez un son","Audio service disconnected • try a sound again"));
+        }
+        void connect(){
+            if(connection!=null||closed)return;
+            ServiceConnection attempt=new ServiceConnection(){
+                @Override public void onServiceConnected(ComponentName n,IBinder b){
+                    if(closed||connection!=this)return;
+                    remote=IUplink.Stub.asInterface(b);
+                    try{b.linkToDeath(()->handler.post(()->lost(this)),0);}catch(RemoteException e){lost(this);return;}
+                    if(queued!=null)launch();
+                }
+                @Override public void onServiceDisconnected(ComponentName n){lost(this);}
+                @Override public void onBindingDied(ComponentName n){lost(this);}
+                @Override public void onNullBinding(ComponentName n){lost(this);}
+            };
+            connection=attempt;
+            try{
+                Shizuku.bindUserService(args,attempt);
+                handler.postDelayed(()->{
+                    if(!closed&&connection==attempt&&remote==null){
+                        stop();disconnect();status.setText(t("Délai de connexion dépassé • réessayez","Connection timed out • try again"));
+                    }
+                },8000);
+            }catch(RuntimeException e){stop();disconnect();status.setText(t("Connexion Shizuku impossible • réessayez","Shizuku connection failed • try again"));}
+        }
         void play(File file,String name){
             if(closed)return;
+            if(queued!=null||worker.busy())replaced++;
             stop();
             if(!ready()){status.setText(t("Moteur privilégié indisponible","Privileged engine unavailable"));return;}
+            requested++;
             queued=file;title=name;
-            status.setText(t("Connexion / préparation : ","Connecting / preparing: ")+name);
+            status.setText(t("Préparation : ","Preparing: ")+name);
             if(remote!=null){launch();return;}
-            if(bound){status.setText(t("Service indisponible, fermez et rouvrez la Soundboard","Service unavailable, close and reopen Soundboard"));return;}
-            try{
-                bound=true;Shizuku.bindUserService(args,connection);
-                final int id=generation;
-                handler.postDelayed(()->{if(!closed&&id==generation&&remote==null){queued=null;status.setText(t("Délai de connexion dépassé","Connection timed out"));}},8000);
-            }catch(RuntimeException e){bound=false;queued=null;status.setText(e.toString());}
+            // A second tap while binding replaces the pending sound, not the connection.
+            connect();
         }
         void launch(){
             final File file=queued;final String name=title;final IUplink service=remote;final int id=generation;
             final boolean direct=mode!=3;final int rateOut=mode==1?8000:mode==2?48000:16000;final String engine=MODES[mode];
             queued=null;if(file==null||service==null||closed)return;
-            worker.execute(()->{
+            worker.replace(()->{
+                boolean[] opened={false};
                 try{
+                    check(id);
                     decode(file,new Sink(){
                         PcmTelephone pcmFormat;
                         public void open(int rate,int channels)throws Exception{
-                            check(id);pcmFormat=new PcmTelephone(rate,channels,rateOut);service.open(id,rateOut,1,direct);check(id);
+                            check(id);pcmFormat=new PcmTelephone(rate,channels,rateOut);
+                            // Let the vendor audio HAL settle after the previous track was released.
+                            long remaining=150-(SystemClock.elapsedRealtime()-lastRelease);
+                            if(lastRelease!=0&&remaining>0)Thread.sleep(remaining);
+                            check(id);opened[0]=true;service.open(id,rateOut,1,direct);check(id);
+                            handler.post(()->{if(!closed)started++;});
                             update(id,engine+" • "+t("Injection en cours : ","Injecting: ")+name);
                         }
                         public void write(byte[] pcm)throws Exception{
@@ -117,27 +151,35 @@ final class PrivilegedSound {
                             }
                         }
                     },()->check(id));
+                    check(id);
                     long deadline=SystemClock.elapsedRealtime()+3000;
-                    while(service.pending(id)>0){check(id);if(SystemClock.elapsedRealtime()>deadline)throw new IllegalStateException("Audio drain timed out");Thread.sleep(20);}
+                    while(true){check(id);if(service.pending(id)<=0)break;if(SystemClock.elapsedRealtime()>deadline)throw new IllegalStateException("Audio drain timed out");Thread.sleep(20);}
+                    handler.post(()->{if(!closed)completed++;});
                     update(id,t("Injection terminée • audibilité distante à confirmer","Injection finished • confirm remote audibility"));
+                }catch(InterruptedException ignored){
+                    // Replacement/stop is expected, not a playback error.
                 }catch(Exception e){
-                    String error=String.valueOf(e.getMessage());
-                    android.util.Log.w("AtomicSoundboard","Privileged injection failed",e);
-                    update(id,engine+" • "+t("Échec : ","Failed: ")+error+" • "+PrivilegedSound.status());
+                    if(!closed&&id==generation){
+                        String error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                        android.util.Log.w("AtomicSoundboard","Privileged injection failed",e);
+                        handler.post(()->{if(!closed&&id==generation){failures++;lastError=error;}});
+                        update(id,engine+" • "+t("Échec : ","Failed: ")+error+" • "+PrivilegedSound.status());
+                    }
+                }finally{
+                    // Only the worker opens/stops tracks. Cleanup completes before any next request.
+                    if(opened[0]){try{service.stop(id);}catch(Exception ignored){}lastRelease=SystemClock.elapsedRealtime();}
                 }
-                finally{try{service.stop(id);}catch(Exception ignored){}}
             });
         }
         void check(int id)throws InterruptedException{if(closed||id!=generation||Thread.currentThread().isInterrupted())throw new InterruptedException();}
         void update(int id,String text){handler.post(()->{if(!closed&&id==generation)status.setText(text);});}
         void stop(){
-            int previous=generation;generation=TOKENS.incrementAndGet();queued=null;
-            IUplink s=remote;if(s!=null)try{s.stop(previous);}catch(Exception ignored){}
+            generation=TOKENS.incrementAndGet();queued=null;
+            worker.clear();
+            // The running task observes cancellation and releases its own token in finally.
         }
         void close(){
-            stop();closed=true;worker.shutdownNow();
-            if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}
-            bound=false;remote=null;
+            stop();closed=true;handler.removeCallbacksAndMessages(null);worker.close();disconnect();
         }
     }
     interface Sink{void open(int rate,int channels)throws Exception;void write(byte[] pcm)throws Exception;}
